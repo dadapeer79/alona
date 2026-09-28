@@ -1,0 +1,225 @@
+/* ============================================
+   ALONA — Streetwear Bold Theme
+   Neon Lime on Black
+   ============================================ */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-black: #080808;
+  --color-white: #f5f5f5;
+  --color-neon: #c8ff00;
+  --color-neon-bright: #ddff33;
+  --color-neon-dim: #8fb800;
+  --color-red: #ff2d2d;
+  --color-dark: #111111;
+  --color-mid: #1a1a1a;
+
+  --font-heading: 'Bebas Neue', 'Impact', sans-serif;
+  --font-body: 'Inter', sans-serif;
+  --font-mono: 'Space Mono', monospace;
+
+  --transition-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; overflow-x: hidden; }
+
+body {
+  font-family: var(--font-body);
+  background: var(--color-black);
+  color: var(--color-white);
+  overflow-x: hidden;
+  cursor: none;
+}
+
+::-webkit-scrollbar { width: 3px; }
+::-webkit-scrollbar-track { background: #080808; }
+::-webkit-scrollbar-thumb { background: var(--color-neon); border-radius: 2px; }
+
+/* Custom Cursor */
+.cursor {
+  width: 8px; height: 8px;
+  background: var(--color-neon);
+  border-radius: 50%;
+  position: fixed; top: 0; left: 0;
+  pointer-events: none; z-index: 99999;
+  transition: transform 0.1s ease, width 0.2s, height 0.2s;
+  box-shadow: 0 0 12px var(--color-neon);
+}
+.cursor-follower {
+  width: 32px; height: 32px;
+  border: 1px solid rgba(200, 255, 0, 0.4);
+  border-radius: 50%;
+  position: fixed; top: 0; left: 0;
+  pointer-events: none; z-index: 99998;
+  transition: transform 0.15s ease, width 0.3s, height 0.3s;
+}
+
+/* Glassmorphism */
+.glass {
+  background: rgba(255, 255, 255, 0.04);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.glass-dark {
+  background: rgba(0, 0, 0, 0.5);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* Gradients */
+.gradient-neon {
+  background: linear-gradient(135deg, #c8ff00 0%, #ddff33 50%, #c8ff00 100%);
+}
+.gradient-dark { background: linear-gradient(180deg, #080808 0%, #111 100%); }
+.text-gradient-neon {
+  background: linear-gradient(135deg, #c8ff00, #ddff33, #9be600);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* Neon Glow utility */
+.neon-glow {
+  text-shadow: 0 0 20px rgba(200,255,0,0.7), 0 0 40px rgba(200,255,0,0.4);
+}
+.neon-box-glow {
+  box-shadow: 0 0 30px rgba(200,255,0,0.2), 0 0 60px rgba(200,255,0,0.06);
+}
+
+/* Shimmer skeleton */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.08) 50%, rgba(255,255,255,0.04) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+
+/* Product card hover */
+.product-card { transition: transform 0.4s var(--transition-spring), box-shadow 0.4s ease; }
+.product-card:hover {
+  transform: translateY(-6px);
+  box-shadow: 0 20px 40px rgba(0,0,0,0.6), 0 0 20px rgba(200,255,0,0.08);
+}
+
+/* Hero overlay */
+.hero-overlay {
+  background: linear-gradient(to bottom, rgba(8,8,8,0.15) 0%, rgba(8,8,8,0.05) 40%, rgba(8,8,8,0.7) 80%, rgba(8,8,8,1) 100%);
+}
+
+/* Announcement bar */
+.announcement-bar { background: var(--color-neon); }
+
+/* Inputs */
+.input-alona {
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 8px;
+  color: #f5f5f5;
+  padding: 12px 16px;
+  width: 100%;
+  transition: border-color 0.3s, box-shadow 0.3s;
+  outline: none;
+}
+.input-alona:focus {
+  border-color: var(--color-neon);
+  box-shadow: 0 0 0 3px rgba(200,255,0,0.08);
+}
+.input-alona::placeholder { color: rgba(255,255,255,0.3); }
+
+/* Select styling */
+select.input-alona {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23c8ff00' d='M1 1l5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 16px center;
+  padding-right: 40px;
+  cursor: pointer;
+}
+
+select.input-alona option {
+  background: #1a1a1a;
+  color: #f5f5f5;
+  padding: 10px;
+  margin: 4px 0;
+  border: none;
+}
+
+select.input-alona option:hover {
+  background: #2a2a2a;
+  color: #c8ff00;
+}
+
+select.input-alona option:checked {
+  background: linear-gradient(135deg, #c8ff00 0%, #ddff33 100%);
+  color: #080808;
+}
+
+/* Badges */
+.badge-new { background: #00aaff; color: #fff; }
+.badge-sale { background: #ff2d2d; color: #fff; }
+.badge-trending { background: linear-gradient(135deg, #c8ff00, #88dd00); color: #080808; }
+.badge-bestseller { background: linear-gradient(135deg, #ff6b00, #ff9f00); color: #fff; }
+.badge-drop { background: #9945ff; color: #fff; }
+
+canvas { display: block; }
+
+@media (max-width: 768px) {
+  body { cursor: auto; }
+  .cursor, .cursor-follower { display: none; }
+}
+
+/* Alona — Strikethrough / grunge corner decoration */
+.corner-mark::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0;
+  width: 24px; height: 24px;
+  border-top: 2px solid var(--color-neon);
+  border-left: 2px solid var(--color-neon);
+}
+.corner-mark::after {
+  content: '';
+  position: absolute;
+  bottom: 0; right: 0;
+  width: 24px; height: 24px;
+  border-bottom: 2px solid var(--color-neon);
+  border-right: 2px solid var(--color-neon);
+}
+
+/* ── Admin Form Utilities ── */
+.input-alona {
+  display: block;
+  width: 100%;
+  padding: 0.625rem 1rem;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 0.75rem;
+  color: #f5f5f5;
+  font-size: 0.875rem;
+  transition: border-color 0.2s;
+  outline: none;
+}
+.input-alona:focus {
+  border-color: rgba(200,255,0,0.5);
+}
+.input-alona::placeholder {
+  color: rgba(255,255,255,0.2);
+}
+.label-alona {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: rgba(255,255,255,0.4);
+}

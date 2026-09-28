@@ -1,0 +1,59 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Function to check if the user is an admin
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+
+    // Publicly readable, admin only writable
+    match /products/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    
+    match /customizationProducts/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    
+    match /customizationPricing/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /wholesaleProducts/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    
+    match /heroBanners/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    
+    match /siteContent/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    
+    match /settings/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Orders can be read/written by admins, and created by public (if WhatsApp flow needs it)
+    match /orders/{document=**} {
+      allow read: if isAdmin();
+      allow create: if true; // Allows anyone to submit an order record
+      allow update, delete: if isAdmin();
+    }
+    
+    match /admins/{document=**} {
+      allow read, write: if isAdmin();
+    }
+
+  }
+}

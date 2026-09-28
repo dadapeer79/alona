@@ -1,0 +1,10 @@
+# Workspace-level ignores
+node_modules/
+tmpclaude-*
+nul
+
+# Keep local environment secrets out of Git
+**/.env.local
+**/.env.development.local
+**/.env.test.local
+**/.env.production.local
