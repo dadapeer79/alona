@@ -77,10 +77,38 @@ export const useCartStore = create(
         })});
       },
 
-      clearCart: () => set({ items: [] }),
+      clearCart: () => set({ items: [], appliedCoupon: null }),
+
+      appliedCoupon: null,
+
+      applyCoupon: (coupon) => set({ appliedCoupon: coupon }),
+      removeCoupon: () => set({ appliedCoupon: null }),
+
 
       getTotalItems: () => get().items.reduce((sum, i) => sum + i.qty, 0),
       getSubtotal: () => get().items.reduce((sum, i) => sum + (i.sale_price || i.salePrice || i.price) * i.qty, 0),
+      getDiscountAmount: () => {
+        const subtotal = get().getSubtotal();
+        const coupon = get().appliedCoupon;
+        if (!coupon) return 0;
+        
+        let discount = 0;
+        if (coupon.discountType === 'percentage' || coupon.discount_type === 'percentage') {
+          discount = subtotal * ((coupon.discountValue || coupon.discount_value) / 100);
+          const maxDiscount = coupon.maxDiscount || coupon.max_discount;
+          if (maxDiscount && discount > maxDiscount) {
+            discount = maxDiscount;
+          }
+        } else {
+          discount = coupon.discountValue || coupon.discount_value || 0;
+        }
+        
+        // Ensure discount is not greater than subtotal
+        return Math.min(discount, subtotal);
+      },
+      getFinalTotal: () => {
+        return get().getSubtotal() - get().getDiscountAmount();
+      },
     }),
     { name: 'alona-cart' }
   )

@@ -117,6 +117,38 @@ CREATE TABLE public.orders (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now())
 );
 
+-- 10. Coupons
+CREATE TABLE public.coupons (
+    id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+    code TEXT UNIQUE NOT NULL,
+    description TEXT,
+    discount_type TEXT NOT NULL DEFAULT 'percentage',
+    discount_value NUMERIC NOT NULL,
+    min_order_amount NUMERIC DEFAULT 0,
+    max_discount NUMERIC,
+    usage_limit INTEGER,
+    usage_count INTEGER DEFAULT 0,
+    valid_from TIMESTAMP WITH TIME ZONE,
+    valid_until TIMESTAMP WITH TIME ZONE,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now())
+);
+
+-- 11. Customization Posts (Portfolio)
+CREATE TABLE public.customization_posts (
+    id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+    title TEXT NOT NULL,
+    description TEXT,
+    price NUMERIC,
+    image_url TEXT,
+    category TEXT,
+    is_published BOOLEAN DEFAULT true,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now())
+);
+
+
 -- ============================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
 -- ============================================
@@ -131,7 +163,8 @@ ALTER TABLE public.hero_banners ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.site_content ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
-
+ALTER TABLE public.coupons ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.customization_posts ENABLE ROW LEVEL SECURITY;
 -- Create Admin Check Function
 CREATE OR REPLACE FUNCTION public.is_admin()
 RETURNS BOOLEAN AS $$
@@ -151,6 +184,8 @@ CREATE POLICY "Public can view active wholesale" ON public.wholesale_products FO
 CREATE POLICY "Public can view active banners" ON public.hero_banners FOR SELECT USING (is_active = true);
 CREATE POLICY "Public can view active content" ON public.site_content FOR SELECT USING (is_active = true);
 CREATE POLICY "Public can view settings" ON public.settings FOR SELECT USING (true);
+CREATE POLICY "Public can view active customization posts" ON public.customization_posts FOR SELECT USING (is_published = true);
+CREATE POLICY "Public can view active coupons" ON public.coupons FOR SELECT USING (is_active = true);
 
 -- Admin Full Access Policies (Admins can do everything)
 CREATE POLICY "Admin full access products" ON public.products FOR ALL USING (public.is_admin());
@@ -162,6 +197,8 @@ CREATE POLICY "Admin full access content" ON public.site_content FOR ALL USING (
 CREATE POLICY "Admin full access settings" ON public.settings FOR ALL USING (public.is_admin());
 CREATE POLICY "Admin full access orders" ON public.orders FOR ALL USING (public.is_admin());
 CREATE POLICY "Admin full access profiles" ON public.profiles FOR ALL USING (public.is_admin());
+CREATE POLICY "Admin full access coupons" ON public.coupons FOR ALL USING (public.is_admin());
+CREATE POLICY "Admin full access customization posts" ON public.customization_posts FOR ALL USING (public.is_admin());
 
 -- Profile auto-creation trigger for auth.users
 CREATE OR REPLACE FUNCTION public.handle_new_user()

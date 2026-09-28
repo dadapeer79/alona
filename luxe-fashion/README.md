@@ -1,390 +1,312 @@
-# ALONA — Premium Full-Stack Ecommerce Platform
+# ALONA LABEL
 
-A professional fashion brand website with 3D elements, admin CMS, Google/Phone auth, UPI payments, and auto deployment.
+## 1. Project Overview
 
----
+ALONA LABEL is a premium men's streetwear brand. This project serves as an e-commerce platform built to present limited drops and handle customer orders directly through WhatsApp. 
 
-## TECH STACK
+Main business sections:
+1. **ALONA LABEL products**: The main retail streetwear collection.
+2. **Customization**: A portfolio of previous customized works where customers can contact ALONA for their own custom bulk designs.
+3. **Wholesale / Multi-Brand**: A system to showcase bulk / wholesale product availability.
 
-| Layer | Technology |
-|-------|-----------|
-| Frontend | Next.js 14 + React 18 |
-| 3D Graphics | Three.js + React Three Fiber |
-| Styling | Tailwind CSS + Framer Motion |
-| Backend | Node.js + Express.js |
-| Database | MongoDB + Mongoose |
-| Auth | Google OAuth + Phone OTP (Twilio) |
-| Images | Cloudinary |
-| State | Zustand |
-| Deployment | Vercel (FE) + Render (BE) + MongoDB Atlas (DB) |
+The customer journey revolves around selecting products, customizing orders, and proceeding to a WhatsApp-based checkout where the order details (including coupons and discounts) are formatted and sent directly to the ALONA team.
 
 ---
 
-## QUICK START
+## 2. Project Objectives
 
-### Prerequisites
-- Node.js 18+
-- MongoDB (local or Atlas)
-- npm or yarn
+- **Online product presentation**: Showcase streetwear drops with high-quality images and bold design.
+- **Product management**: Admin dashboard to manage inventory, sales, stock, colors, and sizes.
+- **Customer ordering**: A sleek, slide-out cart drawer.
+- **WhatsApp-based ordering**: Seamless conversion of cart data into a formatted WhatsApp message.
+- **Coupon system**: Fully integrated discount codes with validation against Supabase.
+- **Customization portfolio**: A CMS-driven portfolio of past customized work to inspire new bulk customization orders.
+- **Wholesale system**: Showcase B2B multi-brand catalogs.
+- **Admin management**: Secure portal to manage products, pricing slabs, content, and coupons.
+- **Dynamic content**: Manage announcement bars and hero banners.
+- **Supabase backend**: A robust, scalable, real-time database and authentication system.
+- **Responsive UI**: Glassmorphism, animations, and neon accents optimized for mobile and desktop.
 
-### 1. Clone / Setup
+---
 
+## 3. Technology Stack
+
+- **React / Next.js**: The core frontend framework for rendering components, managing state, and routing.
+- **JavaScript**: Handles user interactions, cart logic, coupon calculations, and WhatsApp message generation.
+- **Tailwind CSS**: Used for rapid, responsive UI styling, custom neon text, and glassmorphic designs.
+- **Framer Motion**: Provides the smooth micro-interactions, page transitions, and slide-out cart animations.
+- **Zustand**: Lightweight global state management for the Cart and Auth states.
+- **Supabase (supabase-js)**: The Backend-as-a-Service providing the PostgreSQL Database, Authentication, and Storage.
+- **React Hot Toast**: For elegant toast notifications.
+
+---
+
+## 4. Architecture
+
+```
+CUSTOMER
+   ↓
+REACT FRONTEND (Next.js App)
+   ↓
+SUPABASE CLIENT
+   ↓
+SUPABASE
+ ┌──────────────┐
+ │ Auth         │
+ │ Database     │
+ │ Storage      │
+ │ RLS          │
+ └──────────────┘
+```
+
+Every layer communicates directly via the Supabase client using public anonymized keys. Data mutations (inserts/updates) are protected by Row Level Security (RLS) policies requiring an authenticated `admin` profile.
+
+---
+
+## 5. Folder Structure
+
+```
+luxe-fashion/
+ ├── frontend/
+ │    ├── components/    # Reusable React components (UI, cart, product cards)
+ │    ├── lib/           # Supabase client config, Zustand store
+ │    ├── pages/         # Next.js routes (index, shop, customization, wholesale)
+ │    │    └── admin/    # Protected admin routes
+ │    ├── public/        # Static assets (fonts, icons)
+ │    └── styles/        # Global CSS (index.css with Tailwind)
+ ├── backend/            # Legacy backend (Express/MongoDB) - Deprecated in favor of Supabase
+ ├── supabase_schema.sql # Master schema and RLS policies
+```
+
+---
+
+## 6. React Architecture
+
+- **Components**: The UI is broken down into modular components (`Navbar`, `ProductCard`, `CartDrawer`).
+- **State**: Local component state is handled via `useState`, while global states (like Cart items and Applied Coupons) use `Zustand`.
+- **Data Fetching**: Next.js `getServerSideProps` is used for SSR on the homepage and dynamic product pages to ensure fast load times and SEO. Client-side fetching is used in the admin panel.
+- **Routing**: Handled by Next.js file-based routing inside the `pages/` directory.
+
+---
+
+## 7. JavaScript Architecture
+
+- **Cart Logic**: Managed in `lib/store.js` using Zustand. It handles adding items, checking sizes/colors, calculating subtotal, validating and applying coupons, and calculating the final discount.
+- **WhatsApp Message Generation**: The cart and customization pages loop over selected items and format a text string containing all product details, quantities, coupons, and final prices, then open a `wa.me` link.
+- **API Requests**: Directly uses `@supabase/supabase-js` to query tables.
+
+---
+
+## 8. CSS / UI Architecture
+
+- **Styling**: Tailwind CSS combined with custom CSS classes in `globals.css` (e.g., `.glass`, `.gradient-neon`, `.text-neon`).
+- **Responsive**: Tailwind's `sm:`, `md:`, and `lg:` prefixes ensure fluid layouts.
+- **Animations**: `framer-motion` adds slide-in effects for the cart drawer and fade-ins for product grids.
+
+---
+
+## 9. Supabase Architecture
+
+Supabase is the **single source of truth** for this project.
+
+- **Supabase Database**: Stores all products, coupons, customization posts, wholesale items, and site content.
+- **Supabase Auth**: Handles admin authentication.
+- **Supabase Storage**: Stores uploaded images in the `media` bucket.
+- **Supabase RLS**: Row Level Security ensures that only admins can modify data, while public users can only read active/published items.
+
+---
+
+## 10. Supabase Database Tables
+
+- **`products`**: Stores ALONA label retail products.
+  - *Columns*: id, name, price, sale_price, stock, sizes, colors, images, is_active
+- **`coupons`**: Stores discount codes.
+  - *Columns*: code, discount_type, discount_value, min_order_amount, max_discount, is_active
+- **`customization_posts`**: Stores the portfolio of past customized works.
+  - *Columns*: title, description, price, image_url, category, is_published
+- **`customization_products`**: Base blanks available for bulk customization.
+- **`customization_pricing`**: Bulk pricing slabs based on minimum quantity.
+- **`wholesale_products`**: Products available for B2B multi-brand purchasing.
+- **`hero_banners`** & **`site_content`**: Manage homepage dynamic content.
+- **`profiles`**: Links to `auth.users` to designate admin roles.
+
+---
+
+## 11. Supabase RLS
+
+Row Level Security ensures data safety.
+- **SELECT**: Public users can read products where `is_active = true` (or `is_published = true`).
+- **INSERT/UPDATE/DELETE**: Only users with an admin profile can mutate data.
+- **Admin Function**: A custom Postgres function `public.is_admin()` checks the `profiles` table to authorize mutations.
+
+---
+
+## 12. Supabase Storage
+
+- **Bucket**: `media` (Public bucket)
+- **Usage**: Used to store product images, banner images, and customization portfolio images.
+- **Flow**: Admin uploads file via React -> Supabase Storage -> Returns public URL -> URL saved to database table.
+
+---
+
+## 13. Authentication
+
+- **Admin Login**: Uses Supabase Auth (`supabase.auth.signInWithPassword`).
+- **Route Protection**: The `_app.js` and individual admin pages check for the admin role and redirect to `/admin/login` if unauthorized.
+- **Security**: Service-role keys are NOT used in the frontend. Security is entirely handled by RLS policies.
+
+---
+
+## 14. Admin Portal
+
+- **ALONA Products**: Manage main retail inventory.
+- **Wholesale**: Manage B2B multi-brand products.
+- **Customization**: Three tabs to manage Customization Blanks, Bulk Pricing, and the Portfolio CMS.
+- **Coupons**: Manage percentage and fixed-value discount codes with validity dates and usage limits.
+- **Content**: Manage the hero banner and announcement text.
+
+---
+
+## 15. Product System
+
+- **Admin**: Creates product, uploads images, sets sizes/colors/stock -> Saves to `products` table.
+- **Customer Website**: Fetches active products and displays them. Prices, stock, and variations are pulled directly from Supabase.
+
+---
+
+## 16. Coupon System
+
+- **Creation**: Admin creates a coupon in the dashboard (e.g., "ALONA10", 10% off, min order 999).
+- **Validation**: Customer enters code in the `CartDrawer`. The app queries the Supabase `coupons` table. If active, unexpired, and meets the minimum order, the discount is calculated.
+- **WhatsApp**: The applied coupon code and discount amount are appended to the WhatsApp checkout message.
+
+---
+
+## 17. Customization System
+
+- **CMS / Portfolio**: Admin uploads past work (Image, Title, Description, Price).
+- **Customer View**: The customer visits `/customization`, sees the "Our Past Work" portfolio, and can click "Contact for Customization".
+- **WhatsApp**: Generates an enquiry message referencing the specific portfolio item and price.
+
+---
+
+## 18. Wholesale System
+
+- **Wholesale Products**: Admin manages products with a Minimum Order Quantity (MOQ).
+- **Customer View**: Retailers view the B2B catalog and submit bulk enquiries via WhatsApp.
+
+---
+
+## 19. WhatsApp Ordering
+
+- Customers select products, sizes, and colors.
+- Items are added to the Zustand cart.
+- On "Order on WhatsApp", JavaScript maps over the cart items and formats a message including:
+  - Items, quantities, sizes, colors
+  - Subtotal
+  - Applied Coupon Code & Discount amount
+  - Final Total
+- The user is redirected to `https://wa.me/...`
+
+---
+
+## 20. API Keys / Environment Variables
+
+The project uses `.env.local` to store environment variables safely.
+DO NOT put real secret values in the README.
+
+- `NEXT_PUBLIC_SUPABASE_URL`: The URL of your Supabase project (Public).
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: The public anon key for Supabase (Public).
+- `NEXT_PUBLIC_WHATSAPP_NUMBER`: The business WhatsApp number for receiving orders (Public).
+
+---
+
+## 21. API Integration Explanation
+
+- **Supabase**: Handles all Database queries and Authentication via the `@supabase/supabase-js` SDK.
+- **Legacy API (`api.js`)**: Previously handled requests to a Node/Express backend. This has been largely deprecated in favor of direct Supabase integration to maintain a single source of truth.
+
+---
+
+## 22. Environment Setup
+
+1. **Clone the project**
+2. **Install dependencies**: `npm install` inside the `frontend/` directory.
+3. **Configure Environment Variables**: Copy `.env.local.example` to `.env.local` and add your Supabase URL, Anon Key, and WhatsApp number.
+4. **Run locally**: `npm run dev`
+5. **Build for production**: `npm run build`
+
+---
+
+## 23. Supabase Setup
+
+1. Create a Supabase Project.
+2. Run the SQL from `supabase_schema.sql` in the Supabase SQL Editor to create tables and RLS policies.
+3. Create a public storage bucket named `media`.
+4. Create an admin user in Authentication and ensure their role is set to `admin` in the `profiles` table.
+
+---
+
+## 24. Deployment
+
+Intended for deployment on **Vercel** (for the Next.js frontend).
+Ensure environment variables are configured in the Vercel project settings.
+
+---
+
+## 25. Git / GitHub
+
+To push changes to GitHub:
 ```bash
-cd path/to/alona
+git add .
+git commit -m "Description of changes"
+git push
 ```
-
-### 2. Setup Backend
-
-```bash
-cd backend
-cp .env.example .env
-# Fill in your .env values (see below)
-npm install
-npm run dev
-```
-
-### 3. Setup Frontend
-
-```bash
-cd frontend
-cp .env.local.example .env.local
-# Set NEXT_PUBLIC_API_URL=http://localhost:5000/api
-npm install
-npm run dev
-```
-
-Open http://localhost:3000
+Ensure `.env` files are never tracked by Git. (Handled via `.gitignore`).
 
 ---
 
-## ENVIRONMENT VARIABLES
+## 26. Common Problems & Solutions
 
-### Backend (backend/.env)
+- **Images not uploading**: Check if the `media` bucket exists in Supabase Storage and is set to public.
+- **Coupons not working**: Ensure the SQL migration for `coupons` has been run and RLS allows reading.
+- **WhatsApp not opening**: Check if `NEXT_PUBLIC_WHATSAPP_NUMBER` is set correctly in `.env.local`.
+- **Admin login fails**: Verify the user exists in Supabase Auth and has an `admin` role in the `profiles` table.
 
-```env
-NODE_ENV=development
-PORT=5000
-FRONTEND_URL=http://localhost:3000
+---
 
-# MongoDB - Get free cluster at https://mongodb.com/atlas
-MONGODB_URI=mongodb+srv://user:pass@cluster.mongodb.net/alona
+## 27. How Data Flows Through the Website
 
-# JWT
-JWT_SECRET=your-super-secret-key-min-32-chars
-JWT_EXPIRE=30d
-SESSION_SECRET=another-secret-key
-
-# Google OAuth - https://console.cloud.google.com
-GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=GOCSPX-xxxxx
-GOOGLE_CALLBACK_URL=http://localhost:5000/api/auth/google/callback
-
-# Cloudinary - https://cloudinary.com (free tier)
-CLOUDINARY_CLOUD_NAME=your-cloud-name
-CLOUDINARY_API_KEY=123456789
-CLOUDINARY_API_SECRET=your-secret
-
-# Twilio SMS for OTP - https://twilio.com (trial is free)
-TWILIO_ACCOUNT_SID=ACxxxxxxxxxxxxxxxx
-TWILIO_AUTH_TOKEN=your-auth-token
-TWILIO_PHONE_NUMBER=+1234567890
-
-# Email (Gmail App Password)
-EMAIL_SERVICE=gmail
-EMAIL_USER=your@gmail.com
-EMAIL_PASSWORD=your-app-password
-ADMIN_EMAIL=admin@yourbrand.com
-
-# UPI Payment
-UPI_ID=yourid@upi
-UPI_NAME=YOUR BRAND NAME
 ```
+ADMIN -> React Admin UI -> Supabase Client -> Supabase Database -> Customer React UI
 
-### Frontend (frontend/.env.local)
-
-```env
-NEXT_PUBLIC_API_URL=http://localhost:5000/api
+Coupon Example:
+Admin creates coupon -> Supabase coupons table -> Customer enters code in cart -> Validated via Supabase -> Discount calculated in Zustand -> Final total sent to WhatsApp
 ```
 
 ---
 
-## PROJECT STRUCTURE
+## 28. Learning Guide — "HOW THIS WEBSITE WORKS"
 
-```
-alona/
-├── .github/
-│   └── workflows/
-│       └── deploy.yml          # Auto CI/CD
-│
-├── backend/
-│   ├── config/
-│   │   ├── passport.js         # Google OAuth setup
-│   │   └── cloudinary.js       # Image upload config
-│   ├── middleware/
-│   │   └── auth.js             # JWT middleware
-│   ├── models/
-│   │   ├── User.js             # User schema
-│   │   ├── Product.js          # Product schema
-│   │   ├── Order.js            # Order schema
-│   │   ├── Review.js           # Review schema
-│   │   ├── Coupon.js           # Coupon schema
-│   │   └── SiteSettings.js     # CMS schema
-│   ├── routes/
-│   │   ├── auth.js             # Login routes
-│   │   ├── products.js         # Product CRUD
-│   │   ├── orders.js           # Order management
-│   │   ├── users.js            # User profile
-│   │   ├── admin.js            # Admin-only routes
-│   │   ├── reviews.js          # Reviews
-│   │   ├── coupons.js          # Coupon validation
-│   │   ├── upload.js           # Image upload
-│   │   └── payment.js          # UPI payment
-│   ├── utils/
-│   │   ├── otp.js              # Twilio OTP
-│   │   └── email.js            # Nodemailer
-│   ├── .env.example
-│   ├── package.json
-│   └── server.js               # Entry point
-│
-├── frontend/
-│   ├── components/
-│   │   ├── 3d/
-│   │   │   ├── HeroCanvas.js   # 3D hero scene
-│   │   │   └── ProductViewer3D.js # 360° product viewer
-│   │   ├── admin/
-│   │   │   └── AdminLayout.js  # Admin sidebar
-│   │   ├── cart/
-│   │   │   └── CartDrawer.js   # Slide-in cart
-│   │   ├── layout/
-│   │   │   ├── Navbar.js       # Navigation
-│   │   │   └── Footer.js       # Footer
-│   │   ├── product/
-│   │   │   └── ProductCard.js  # Product card
-│   │   └── ui/
-│   │       ├── AnnouncementBar.js
-│   │       └── CustomCursor.js
-│   ├── lib/
-│   │   ├── api.js              # Axios API helpers
-│   │   └── store.js            # Zustand state
-│   ├── pages/
-│   │   ├── admin/
-│   │   │   ├── index.js        # Dashboard
-│   │   │   ├── products.js     # Product management
-│   │   │   ├── orders.js       # Order management
-│   │   │   └── settings.js     # Site CMS
-│   │   ├── auth/
-│   │   │   └── callback.js     # OAuth callback
-│   │   ├── product/
-│   │   │   └── [slug].js       # Product detail
-│   │   ├── _app.js
-│   │   ├── _document.js
-│   │   ├── index.js            # Homepage
-│   │   ├── shop.js             # Product listing
-│   │   ├── checkout.js         # Checkout + UPI
-│   │   ├── login.js            # Auth page
-│   │   ├── profile.js          # User profile
-│   │   └── wishlist.js         # Wishlist
-│   ├── styles/
-│   │   └── globals.css         # Global styles
-│   ├── .env.local.example
-│   ├── next.config.js
-│   ├── package.json
-│   ├── postcss.config.js
-│   └── tailwind.config.js
-│
-├── .github/workflows/deploy.yml
-├── .gitignore
-├── render.yaml                 # Render config
-└── vercel.json                 # Vercel config
-```
+- **Page Load**: Next.js loads the page, fetching initial product data from Supabase using `getServerSideProps` for fast rendering.
+- **Interactions**: React state and Framer Motion handle UI updates, such as the slide-out cart.
+- **Data Integrity**: Supabase stores the products and coupons. When a customer adds an item or applies a coupon, it checks against Supabase or uses the local Zustand store state to calculate totals safely before sending the intent via WhatsApp.
 
 ---
 
-## FEATURES CHECKLIST
+## 29. Viva / Interview Questions
 
-### Design & UI
-- [x] 3D animated hero section (Three.js + React Three Fiber)
-- [x] 3D rotating elements (golden helix, floating rings, particle field)
-- [x] 3D product viewer (360° view, GLB/GLTF support)
-- [x] Glassmorphism UI elements
-- [x] Gradient backgrounds & gold color theme
-- [x] Smooth Framer Motion animations
-- [x] Custom cursor with magnetic effects
-- [x] Parallax scrolling
-- [x] Mobile-responsive design
-- [x] Dark theme throughout
-- [x] Premium typography (Playfair Display + Cormorant)
-- [x] Scrolling announcement bar
-
-### Authentication
-- [x] Google OAuth (popup → token → session)
-- [x] Phone number + OTP (Twilio SMS)
-- [x] JWT authentication
-- [x] Protected routes
-- [x] Session persistence (Zustand + localStorage)
-
-### Shopping
-- [x] Product listing with filters (category, price, sort)
-- [x] Search functionality
-- [x] Product detail with image zoom
-- [x] Size & color selection
-- [x] Shopping cart (slide-in drawer)
-- [x] Wishlist system (with toggle)
-- [x] Product reviews & ratings
-- [x] Product badges (New, Sale, Trending, Bestseller)
-- [x] Related products
-
-### Checkout & Payment
-- [x] Multi-step checkout process
-- [x] Auto geolocation (OpenStreetMap reverse geocoding)
-- [x] UPI payment with QR code
-- [x] Deep links for GPay, PhonePe, Paytm, BHIM
-- [x] Cash on Delivery option
-- [x] Coupon code support
-- [x] Order confirmation emails
-- [x] Free shipping calculation
-
-### Admin Panel
-- [x] Dashboard with stats (orders, revenue, users)
-- [x] Product management (CRUD + image upload)
-- [x] Multi-image upload via Cloudinary
-- [x] Product flags (New/Sale/Trending/Bestseller)
-- [x] Order management with status updates
-- [x] Order timeline/history
-- [x] Customer management
-- [x] Site CMS settings
-- [x] Hero section editor
-- [x] Banner management
-- [x] Announcement bar editor
-- [x] Admin email notifications on new orders
-
-### Technical
-- [x] MongoDB schemas with validation
-- [x] Serverside props (SSR) for SEO
-- [x] Rate limiting & helmet security
-- [x] Input validation (express-validator)
-- [x] Skeleton loading states
-- [x] Error handling
-- [x] .env configuration
-- [x] GitHub Actions CI/CD
-- [x] Vercel deployment config
-- [x] Render deployment config
-- [x] MongoDB Atlas support
+- **Why React?** Allows for modular, reusable components and fast client-side rendering.
+- **Why Supabase?** Provides a robust, scalable backend with a built-in PostgreSQL database, Auth, Storage, and Realtime capabilities without managing servers.
+- **What is RLS?** Row Level Security ensures that even if API keys are public, only authorized users (admins) can modify the database.
+- **How does the coupon system work?** Customers enter a code, it is validated against the Supabase `coupons` table. If valid, Zustand calculates the subtotal and applies the percentage/fixed discount. The final breakdown is sent to WhatsApp.
+- **How does WhatsApp integration work?** JavaScript formats the cart data and order details into a URL-encoded string and opens a `wa.me` link, acting as a seamless checkout flow without a payment gateway integration.
 
 ---
 
-## DEPLOYMENT GUIDE
+## 30. Future Improvements
 
-### Step 1: MongoDB Atlas (Database)
-1. Go to https://mongodb.com/atlas → Create free cluster
-2. Create database user & password
-3. Whitelist 0.0.0.0/0 (allow all IPs for Render)
-4. Copy connection string → set as `MONGODB_URI`
-
-### Step 2: Cloudinary (Images)
-1. Sign up at https://cloudinary.com (free plan)
-2. Copy Cloud Name, API Key, API Secret
-3. Set in backend .env
-
-### Step 3: Google OAuth
-1. Go to https://console.cloud.google.com
-2. Create new project → APIs & Services → Credentials
-3. Create OAuth 2.0 Client ID
-4. Add authorized redirect URIs:
-   - `http://localhost:5000/api/auth/google/callback` (dev)
-   - `https://your-render-url.onrender.com/api/auth/google/callback` (prod)
-5. Copy Client ID & Secret to .env
-
-### Step 4: Twilio (OTP - Optional for Dev)
-1. Sign up at https://twilio.com (free trial gives $15 credit)
-2. Get Account SID, Auth Token, Phone Number
-3. Set in backend .env
-4. In development, OTP is printed to console (no Twilio needed)
-
-### Step 5: Deploy Backend to Render
-1. Push code to GitHub
-2. Go to https://render.com → New Web Service
-3. Connect GitHub repo
-4. Set **Root Directory** to `backend`
-5. Build: `npm install` | Start: `node server.js`
-6. Add all environment variables from `.env.example`
-7. Deploy → copy your Render URL
-
-### Step 6: Deploy Frontend to Vercel
-1. Go to https://vercel.com → Import Project
-2. Connect GitHub repo
-3. Set **Root Directory** to `frontend`
-4. Add environment variable:
-   - `NEXT_PUBLIC_API_URL` = `https://your-render-url.onrender.com/api`
-5. Deploy → copy your Vercel URL
-
-### Step 7: Update Google OAuth Callback
-- Go back to Google Console
-- Add production callback URL to authorized redirects
-- Update `GOOGLE_CALLBACK_URL` in Render env vars
-- Update `FRONTEND_URL` to your Vercel URL in Render
-
-### Step 8: Set up GitHub Actions (Auto Deploy)
-Add these secrets to your GitHub repo (Settings → Secrets):
-| Secret | Description |
-|--------|-------------|
-| `VERCEL_TOKEN` | From https://vercel.com/account/tokens |
-| `VERCEL_ORG_ID` | From .vercel/project.json |
-| `VERCEL_PROJECT_ID` | From .vercel/project.json |
-| `RENDER_DEPLOY_HOOK` | From Render service settings |
-
-Now every push to `main` automatically deploys!
-
----
-
-## FIRST ADMIN USER
-
-After deployment, create an admin user via MongoDB Atlas or Compass:
-```javascript
-// Update user role to admin
-db.users.updateOne(
-  { email: "your@email.com" },
-  { $set: { role: "admin" } }
-)
-```
-
----
-
-## DEVELOPMENT
-
-```bash
-# Start both servers simultaneously
-# Terminal 1:
-cd backend && npm run dev
-
-# Terminal 2:
-cd frontend && npm run dev
-```
-
-Backend: http://localhost:5000
-Frontend: http://localhost:3000
-Admin: http://localhost:3000/admin
-
----
-
-## CUSTOMIZATION
-
-### Change Brand Name
-1. Update `siteName` in Admin → Site Settings
-2. Update `NEXT_PUBLIC_SITE_NAME` in frontend .env
-
-### Change Colors
-Edit `frontend/styles/globals.css`:
-```css
-:root {
-  --color-gold: #c9a84c;    /* Primary accent */
-  --color-black: #0a0a0a;   /* Background */
-}
-```
-
-### Add Product Categories
-Edit the `category` enum in `backend/models/Product.js`
-
----
-
-Built with ❤️ — Alone Platform
+- Full Payment Gateway Integration (Stripe/Razorpay) to replace WhatsApp ordering.
+- Automated Email Invoices on order placement.
+- Real-time stock decrementing upon order confirmation.
+- User accounts for customers to view order history.

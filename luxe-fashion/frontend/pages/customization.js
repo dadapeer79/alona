@@ -5,18 +5,21 @@ import { supabase } from '../lib/supabase';
 export default function CustomizationPage() {
   const [products, setProducts] = useState([]);
   const [pricing, setPricing] = useState([]);
+  const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [form, setForm] = useState({ quantity: 1, size: '', color: '', customText: '', notes: '' });
 
   useEffect(() => {
     const fetchData = async () => {
-      const [prodRes, priceRes] = await Promise.all([
+      const [prodRes, priceRes, postsRes] = await Promise.all([
         supabase.from('customization_products').select('*').eq('is_active', true),
         supabase.from('customization_pricing').select('*').eq('is_active', true).order('min_quantity'),
+        supabase.from('customization_posts').select('*').eq('is_published', true).order('created_at', { ascending: false })
       ]);
       if (!prodRes.error) setProducts(prodRes.data || []);
       if (!priceRes.error) setPricing(priceRes.data || []);
+      if (!postsRes.error) setPosts(postsRes.data || []);
       setLoading(false);
     };
     fetchData();
@@ -57,6 +60,16 @@ export default function CustomizationPage() {
     text += `4. Color of T-Shirt:%0A`;
     text += `5. Custom Text or Design Description:%0A`;
     text += `6. Any other requirements:%0A`;
+    window.open(`https://wa.me/${number}?text=${text}`, '_blank');
+  };
+
+  const handlePostEnquire = (post) => {
+    const number = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '917975213690';
+    let text = `*Customization Enquiry — ALONA LABEL*%0A%0A`;
+    text += `Hi ALONA LABEL,%0A%0AI am interested in this customization:%0A%0A`;
+    text += `*Reference:* ${post.title}%0A`;
+    if (post.price) text += `*Price:* ₹${post.price}%0A`;
+    text += `%0AI would like to know more about customization.`;
     window.open(`https://wa.me/${number}?text=${text}`, '_blank');
   };
 
@@ -190,6 +203,42 @@ export default function CustomizationPage() {
               </div>
             </div>
           )}
+
+          {/* Portfolio Section */}
+          {!loading && posts.length > 0 && (
+            <div className="mt-32">
+              <div className="text-center mb-12">
+                <h2 className="font-heading text-4xl font-bold uppercase tracking-wide">Our Past Work</h2>
+                <p className="text-white/60 mt-4">Get inspired by some of our recent custom creations.</p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                {posts.map(post => (
+                  <div key={post.id} className="glass border border-white/10 rounded-2xl overflow-hidden flex flex-col hover:border-neon/30 transition-colors group">
+                    <div className="aspect-[4/5] bg-white/5 relative overflow-hidden">
+                      {post.image_url ? (
+                        <img src={post.image_url} alt={post.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center">No Image</div>
+                      )}
+                    </div>
+                    <div className="p-6 flex-1 flex flex-col">
+                      <div className="flex justify-between items-start mb-2">
+                        <h3 className="font-bold text-xl leading-tight">{post.title}</h3>
+                      </div>
+                      {post.price && <p className="text-neon font-bold mb-3">Starting from ₹{post.price}</p>}
+                      <p className="text-sm text-white/60 mb-6 flex-1">{post.description}</p>
+                      
+                      <button onClick={() => handlePostEnquire(post)}
+                        className="w-full py-3 border border-neon/50 text-neon rounded-xl font-bold tracking-wider hover:bg-neon hover:text-black transition-all">
+                        CONTACT FOR CUSTOMIZATION
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
         </div>
       </div>
     </>

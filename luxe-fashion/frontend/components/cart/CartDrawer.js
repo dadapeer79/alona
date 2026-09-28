@@ -1,15 +1,80 @@
 // ============================================
 // CART DRAWER - Slide-in cart
 // ============================================
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCartStore, useUIStore } from '../../lib/store';
+import { supabase } from '../../lib/supabase';
+import toast from 'react-hot-toast';
 
 export default function CartDrawer() {
   const { isCartOpen, closeCart } = useUIStore();
-  const { items, removeFromCart, updateQty, clearCart, getSubtotal } = useCartStore();
+  const { items, removeFromCart, updateQty, clearCart, getSubtotal, appliedCoupon, applyCoupon, removeCoupon, getDiscountAmount, getFinalTotal } = useCartStore();
   const subtotal = getSubtotal();
+  const discount = getDiscountAmount();
+  const finalTotal = getFinalTotal();
+  
+  const [couponInput, setCouponInput] = useState('');
+  const [isApplying, setIsApplying] = useState(false);
+
+  const handleApplyCoupon = async () => {
+    if (!couponInput.trim()) return;
+    setIsApplying(true);
+    try {
+      const { data: coupon, error } = await supabase
+        .from('coupons')
+        .select('*')
+        .eq('code', couponInput.trim().toUpperCase())
+        .single();
+      
+      if (error || !coupon) {
+        // Fallback to legacy API if not in supabase
+        const { couponAPI } = await import('../../lib/api');
+        try {
+          const res = await couponAPI.validate(couponInput.trim(), subtotal);
+          if (res.data && res.data.coupon) {
+             applyCoupon(res.data.coupon);
+             toast.success('Coupon applied!');
+             setCouponInput('');
+             setIsApplying(false);
+             return;
+          }
+        } catch(e) {
+          toast.error('Invalid or expired coupon');
+          setIsApplying(false);
+          return;
+        }
+      }
+
+      if (coupon) {
+        if (!coupon.is_active) {
+          toast.error('Coupon is inactive');
+          setIsApplying(false);
+          return;
+        }
+        if (coupon.expires_at && new Date(coupon.expires_at) < new Date()) {
+          toast.error('Coupon has expired');
+          setIsApplying(false);
+          return;
+        }
+        if (coupon.min_order_amount && subtotal < coupon.min_order_amount) {
+          toast.error(`Minimum order amount is ₹${coupon.min_order_amount}`);
+          setIsApplying(false);
+          return;
+        }
+        
+        applyCoupon(coupon);
+        toast.success('Coupon applied!');
+        setCouponInput('');
+      }
+    } catch (err) {
+      toast.error('Failed to apply coupon');
+    } finally {
+      setIsApplying(false);
+    }
+  };
 
   return (
     <>
@@ -132,12 +197,50 @@ export default function CartDrawer() {
             {items.length > 0 && (
               <div className="px-6 py-5 border-t border-white/10 space-y-4">
                 {/* Subtotal */}
-                <div className="flex justify-between items-center">
+                <div className="flex justify-between items-center text-sm">
                   <span className="text-white/60">Subtotal</span>
-                  <span className="font-bold text-lg">₹{subtotal.toLocaleString()}</span>
+                  <span className="font-semibold">₹{subtotal.toLocaleString()}</span>
                 </div>
-                {subtotal < 999 && (
-                  <p className="text-xs text-neon">Add ₹{(999 - subtotal).toLocaleString()} more for free shipping!</p>
+                
+                {/* Coupon Section */}
+                {!appliedCoupon ? (
+                  <div className="flex gap-2">
+                    <input 
+                      type="text" 
+                      placeholder="Enter coupon code" 
+                      value={couponInput}
+                      onChange={(e) => setCouponInput(e.target.value)}
+                      className="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-neon uppercase"
+                    />
+                    <button 
+                      onClick={handleApplyCoupon}
+                      disabled={isApplying || !couponInput.trim()}
+                      className="px-4 py-2 bg-neon/10 text-neon rounded-lg text-sm font-semibold hover:bg-neon/20 transition-colors disabled:opacity-50"
+                    >
+                      {isApplying ? '...' : 'APPLY'}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex justify-between items-center text-sm p-3 bg-neon/5 border border-neon/20 rounded-lg">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-neon font-semibold">✓ {appliedCoupon.code}</span>
+                        <button onClick={removeCoupon} className="text-white/40 hover:text-red-400 text-xs underline">Remove</button>
+                      </div>
+                      <p className="text-xs text-neon/70 mt-0.5">Discount applied</p>
+                    </div>
+                    <span className="font-semibold text-neon">-₹{discount.toLocaleString()}</span>
+                  </div>
+                )}
+                
+                {/* Total */}
+                <div className="flex justify-between items-center pt-2 border-t border-white/10">
+                  <span className="text-white font-bold">Total</span>
+                  <span className="font-bold text-xl text-neon">₹{finalTotal.toLocaleString()}</span>
+                </div>
+                
+                {finalTotal < 999 && (
+                  <p className="text-xs text-neon">Add ₹{(999 - finalTotal).toLocaleString()} more for free shipping!</p>
                 )}
 
                 <button
@@ -150,7 +253,15 @@ export default function CartDrawer() {
                       if (item.selectedColor) text += `(Color: ${item.selectedColor}) `;
                       text += `- ₹${((item.salePrice || item.price) * item.qty).toLocaleString()}%0A`;
                     });
+                    
                     text += `%0A*Subtotal:* ₹${subtotal.toLocaleString()}%0A`;
+                    
+                    if (appliedCoupon) {
+                      text += `*Coupon applied:* ${appliedCoupon.code}%0A`;
+                      text += `*Discount:* -₹${discount.toLocaleString()}%0A`;
+                    }
+                    
+                    text += `*Final Total:* ₹${finalTotal.toLocaleString()}%0A%0A`;
                     text += `Please let me know how to proceed with the payment and shipping details.`;
                     
                     window.open(`https://wa.me/${number}?text=${text}`, '_blank');
