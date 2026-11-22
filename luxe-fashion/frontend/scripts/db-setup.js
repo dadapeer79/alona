@@ -14,7 +14,7 @@
 const https = require('https');
 
 // ── Config ─────────────────────────────────────────────────────────────────
-const PROJECT_REF = 'hzdolmodoleemiluxtmf';
+const PROJECT_REF = 'nbwzzwpkusthdhogogqi';
 const ACCESS_TOKEN = process.env.SUPABASE_ACCESS_TOKEN;
 
 if (!ACCESS_TOKEN) {

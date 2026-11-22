@@ -9,7 +9,7 @@ const nextConfig = {
       'res.cloudinary.com',
       'lh3.googleusercontent.com',  // Google profile images
       'images.unsplash.com',
-      'hzdolmodoleemiluxtmf.supabase.co', // Supabase Storage
+      'nbwzzwpkusthdhogogqi.supabase.co', // Supabase Storage
     ],
     formats: ['image/avif', 'image/webp'],
   },

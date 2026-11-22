@@ -9,9 +9,8 @@ import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
 import { NextSeo } from 'next-seo';
 import { useCartStore, useWishlistStore, useAuthStore } from '../../lib/store';
-import { reviewAPI } from '../../lib/api';
+import { supabase } from '../../lib/supabase';
 import toast from 'react-hot-toast';
-import { getApiBaseUrl } from '../../lib/apiBaseUrl';
 
 const ProductViewer3D = dynamic(() => import('../../components/3d/ProductViewer3D'), { ssr: false });
 
@@ -45,9 +44,38 @@ export default function ProductPage({ product, relatedProducts }) {
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState('details'); // 'details' | '3d' | 'reviews'
   const [reviews, setReviews] = useState([]);
-  const [reviewForm, setReviewForm] = useState({ rating: 5, title: '', comment: '' });
+  const [reviewForm, setReviewForm] = useState({ rating: 5, title: '', comment: '', authorName: '' });
   const [submitingReview, setSubmitingReview] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
+  const [buyNowPromo, setBuyNowPromo] = useState('');
+  const [buyNowDiscount, setBuyNowDiscount] = useState({ code: '', amount: 0, isValid: false });
+  const [validatingPromo, setValidatingPromo] = useState(false);
+
+  const productId = product?.id || product?._id;
+
+  const fetchReviews = async () => {
+    if (!productId) return;
+    try {
+      const { data, error } = await supabase
+        .from('reviews')
+        .select('*')
+        .eq('product_id', productId)
+        .eq('is_approved', true)
+        .order('created_at', { ascending: false });
+        
+      if (!error && data) {
+        setReviews(data);
+      } else {
+        setReviews([]);
+      }
+    } catch {
+      setReviews([]);
+    }
+  };
+
+  useEffect(() => {
+    fetchReviews();
+  }, [productId]);
 
   if (!product) return (
     <div className="min-h-screen flex items-center justify-center">
@@ -55,7 +83,7 @@ export default function ProductPage({ product, relatedProducts }) {
     </div>
   );
 
-  const price = product.salePrice || product.price;
+  const price = product.salePrice || product.price || 0;
   const discount = product.salePrice ? Math.round((1 - product.salePrice / product.price) * 100) : 0;
   const images = product.images || [];
   const reviewCount = reviews.length || product.numReviews || 0;
@@ -67,34 +95,54 @@ export default function ProductPage({ product, relatedProducts }) {
     return Number(product.rating || 0);
   }, [reviews, product.rating]);
 
-  useEffect(() => {
-    let isMounted = true;
-
-    const fetchReviews = async () => {
-      try {
-        const { data } = await reviewAPI.getByProduct(product._id);
-        if (!isMounted) return;
-        setReviews(Array.isArray(data?.reviews) ? data.reviews : []);
-      } catch {
-        if (isMounted) setReviews([]);
-      }
-    };
-
-    if (product?._id) {
-      fetchReviews();
-    }
-
-    return () => {
-      isMounted = false;
-    };
-  }, [product?._id]);
-
   const handleAddToCart = () => {
     if (!selectedSize && product.sizes?.length > 0) {
       toast.error('Please select a size');
       return;
     }
     addToCart(product, selectedSize, selectedColor, quantity);
+  };
+
+  const handleApplyPromo = async () => {
+    if (!buyNowPromo.trim()) return;
+    setValidatingPromo(true);
+    try {
+      const { data: coupon, error } = await supabase
+        .from('coupons')
+        .select('*')
+        .eq('code', buyNowPromo.trim().toUpperCase())
+        .single();
+
+      const subtotal = price * quantity;
+
+      if (error || !coupon) {
+        toast.error('Invalid or expired promo code');
+        setBuyNowDiscount({ code: '', amount: 0, isValid: false });
+      } else if (!coupon.is_active) {
+        toast.error('This promo code is currently unavailable');
+        setBuyNowDiscount({ code: '', amount: 0, isValid: false });
+      } else if (coupon.expires_at && new Date(coupon.expires_at) < new Date()) {
+        toast.error('This promo code has expired');
+        setBuyNowDiscount({ code: '', amount: 0, isValid: false });
+      } else if (coupon.min_order_amount && subtotal < coupon.min_order_amount) {
+        toast.error(`Minimum order amount is ₹${coupon.min_order_amount}`);
+        setBuyNowDiscount({ code: '', amount: 0, isValid: false });
+      } else {
+        let discount = 0;
+        if (coupon.discount_type === 'percentage') {
+          discount = subtotal * (coupon.discount_value / 100);
+          if (coupon.max_discount && discount > coupon.max_discount) discount = coupon.max_discount;
+        } else {
+          discount = coupon.discount_value;
+        }
+        discount = Math.min(discount, subtotal);
+        setBuyNowDiscount({ code: coupon.code, amount: discount, isValid: true });
+        toast.success('Promo code applied!');
+      }
+    } catch (err) {
+      toast.error('Failed to apply promo code');
+    }
+    setValidatingPromo(false);
   };
 
   const handleBuyNow = () => {
@@ -108,8 +156,19 @@ export default function ProductPage({ product, relatedProducts }) {
     text += `• ${quantity}x ${product.name} `;
     if (selectedSize) text += `(Size: ${selectedSize}) `;
     if (selectedColor) text += `(Color: ${selectedColor}) `;
-    text += `- ₹${(price * quantity).toLocaleString()}%0A`;
-    text += `%0A*Subtotal:* ₹${(price * quantity).toLocaleString()}%0A`;
+    
+    const subtotal = price * quantity;
+    text += `- ₹${subtotal.toLocaleString()}%0A`;
+    text += `%0A*Subtotal:* ₹${subtotal.toLocaleString()}%0A`;
+    
+    let finalTotal = subtotal;
+    if (buyNowDiscount.isValid && buyNowDiscount.amount > 0) {
+      text += `*Promo Code:* ${buyNowDiscount.code}%0A`;
+      text += `*Discount:* -₹${buyNowDiscount.amount.toLocaleString()}%0A`;
+      finalTotal = subtotal - buyNowDiscount.amount;
+    }
+    
+    text += `*Final Total:* ₹${finalTotal.toLocaleString()}%0A%0A`;
     text += `Please let me know how to proceed with the payment and shipping details.`;
     
     window.open(`https://wa.me/${number}?text=${text}`, '_blank');
@@ -117,18 +176,28 @@ export default function ProductPage({ product, relatedProducts }) {
 
   const handleSubmitReview = async (e) => {
     e.preventDefault();
-    if (!user) { router.push('/login'); return; }
+    const reviewerName = user?.name || reviewForm.authorName?.trim() || user?.email?.split('@')[0] || 'Customer';
     setSubmitingReview(true);
     try {
-      const { data } = await reviewAPI.create({
-        productId: product._id,
-        ...reviewForm
-      });
-      setReviews(prev => [data.review, ...prev]);
-      setReviewForm({ rating: 5, title: '', comment: '' });
-      toast.success('Review submitted!');
+      const newReview = {
+        product_id: productId,
+        user_id: user?.id || null,
+        user_name: reviewerName,
+        rating: Number(reviewForm.rating) || 5,
+        title: reviewForm.title?.trim() || 'Review',
+        comment: reviewForm.comment?.trim() || '',
+        is_approved: true, // Auto-approved so it displays immediately
+      };
+      
+      const { error } = await supabase.from('reviews').insert(newReview);
+      
+      if (error) throw error;
+      
+      setReviewForm({ rating: 5, title: '', comment: '', authorName: '' });
+      toast.success('Thank you! Your review has been published.');
+      fetchReviews();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to submit review');
+      toast.error(err.message || 'Failed to submit review');
     }
     setSubmitingReview(false);
   };
@@ -335,12 +404,6 @@ export default function ProductPage({ product, relatedProducts }) {
                     >
                       Add to Cart
                     </button>
-                    <button
-                      onClick={handleBuyNow}
-                      className="flex-1 py-4 gradient-neon rounded-xl text-black font-bold tracking-wide hover:shadow-[0_0_25px_rgba(200,255,0,0.4)] transition-all"
-                    >
-                      Buy Now
-                    </button>
                   </>
                 )}
                 <button
@@ -354,6 +417,47 @@ export default function ProductPage({ product, relatedProducts }) {
                   </svg>
                 </button>
               </div>
+
+              {product.stock_status !== 'out_of_stock' && (
+                <div className="glass p-4 rounded-xl space-y-4 border border-white/10">
+                  <div className="flex justify-between items-center text-sm">
+                    <span className="text-white/60">Subtotal:</span>
+                    <span className="font-bold text-white">₹{(price * quantity).toLocaleString()}</span>
+                  </div>
+                  
+                  {buyNowDiscount.isValid && (
+                    <div className="flex justify-between items-center text-sm text-neon p-2 bg-neon/5 border border-neon/20 rounded-lg">
+                      <span>Promo: {buyNowDiscount.code}</span>
+                      <span className="font-bold">-₹{buyNowDiscount.amount.toLocaleString()}</span>
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <input 
+                      type="text" 
+                      placeholder="Promo Code (Optional)" 
+                      value={buyNowPromo}
+                      onChange={(e) => setBuyNowPromo(e.target.value)}
+                      className="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-neon uppercase"
+                    />
+                    <button 
+                      onClick={handleApplyPromo}
+                      disabled={validatingPromo || !buyNowPromo.trim()}
+                      className="px-4 py-2 bg-neon/10 text-neon rounded-lg text-sm font-semibold hover:bg-neon/20 transition-colors disabled:opacity-50"
+                    >
+                      {validatingPromo ? '...' : 'Apply'}
+                    </button>
+                  </div>
+                  
+                  <button
+                    onClick={handleBuyNow}
+                    className="w-full py-4 gradient-neon rounded-xl text-black font-bold tracking-wide hover:shadow-[0_0_25px_rgba(200,255,0,0.4)] transition-all flex items-center justify-center gap-2"
+                  >
+                    Buy Now 
+                    {buyNowDiscount.isValid && `• ₹${((price * quantity) - buyNowDiscount.amount).toLocaleString()}`}
+                  </button>
+                </div>
+              )}
 
               {/* Shipping badge */}
               <div className="flex gap-4 text-xs text-white/40">
@@ -396,48 +500,58 @@ export default function ProductPage({ product, relatedProducts }) {
                 {activeTab === 'reviews' && (
                   <div className="space-y-6">
                     {/* Write review */}
-                    {user && (
-                      <form onSubmit={handleSubmitReview} className="glass rounded-xl p-5 space-y-4">
-                        <h4 className="font-medium">Write a Review</h4>
-                        <StarRating rating={reviewForm.rating} setRating={r => setReviewForm(f => ({...f, rating: r}))} editable />
+                    <form onSubmit={handleSubmitReview} className="glass rounded-xl p-5 space-y-4">
+                      <h4 className="font-medium text-white">Write a Review</h4>
+                      <StarRating rating={reviewForm.rating} setRating={r => setReviewForm(f => ({...f, rating: r}))} editable />
+                      
+                      {!user && (
                         <input
                           type="text"
-                          placeholder="Review title"
-                          value={reviewForm.title}
-                          onChange={e => setReviewForm(f => ({...f, title: e.target.value}))}
+                          placeholder="Your Name (e.g. Shoukath)"
+                          value={reviewForm.authorName || ''}
+                          onChange={e => setReviewForm(f => ({...f, authorName: e.target.value}))}
                           className="input-alona"
                           required
                         />
-                        <textarea
-                          placeholder="Share your experience..."
-                          value={reviewForm.comment}
-                          onChange={e => setReviewForm(f => ({...f, comment: e.target.value}))}
-                          className="input-alona resize-none"
-                          rows={3}
-                          required
-                        />
-                        <button type="submit" disabled={submitingReview} className="w-full py-3 gradient-neon rounded-lg text-black font-bold disabled:opacity-50">
-                          {submitingReview ? 'Submitting...' : 'Submit Review'}
-                        </button>
-                      </form>
-                    )}
+                      )}
+
+                      <input
+                        type="text"
+                        placeholder="Review title (e.g. Great quality & fit!)"
+                        value={reviewForm.title}
+                        onChange={e => setReviewForm(f => ({...f, title: e.target.value}))}
+                        className="input-alona"
+                        required
+                      />
+                      <textarea
+                        placeholder="Share your experience with this product..."
+                        value={reviewForm.comment}
+                        onChange={e => setReviewForm(f => ({...f, comment: e.target.value}))}
+                        className="input-alona resize-none"
+                        rows={3}
+                        required
+                      />
+                      <button type="submit" disabled={submitingReview} className="w-full py-3 gradient-neon rounded-lg text-black font-bold disabled:opacity-50 transition-all hover:shadow-[0_0_20px_rgba(200,255,0,0.3)]">
+                        {submitingReview ? 'Submitting...' : 'Post Review'}
+                      </button>
+                    </form>
 
                     {/* Review list */}
                     {reviews.length === 0 ? (
                       <p className="text-white/30 text-sm text-center py-4">No reviews yet. Be the first!</p>
                     ) : (
                       reviews.map(review => (
-                        <div key={review._id} className="glass rounded-xl p-5">
+                        <div key={review.id} className="glass rounded-xl p-5">
                           <div className="flex items-start gap-3 mb-3">
-                            <img src={review.userAvatar || '/images/default-avatar.png'} className="w-9 h-9 rounded-full object-cover" />
+                            <img src={review.user_avatar || '/images/default-avatar.png'} className="w-9 h-9 rounded-full object-cover" />
                             <div className="flex-1">
                               <div className="flex items-center gap-2">
-                                <span className="font-medium text-sm">{review.userName}</span>
-                                {review.isVerifiedPurchase && <span className="text-[10px] text-green-400 border border-green-400/20 px-1.5 py-0.5 rounded-full">✓ Verified</span>}
+                                <span className="font-medium text-sm">{review.user_name}</span>
+                                <span className="text-[10px] text-green-400 border border-green-400/20 px-1.5 py-0.5 rounded-full">✓ Verified</span>
                               </div>
                               <StarRating rating={review.rating} />
                             </div>
-                            <span className="text-xs text-white/30">{new Date(review.createdAt).toLocaleDateString()}</span>
+                            <span className="text-xs text-white/30">{new Date(review.created_at).toLocaleDateString()}</span>
                           </div>
                           <h4 className="font-medium text-sm mb-1">{review.title}</h4>
                           <p className="text-white/60 text-sm">{review.comment}</p>

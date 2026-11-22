@@ -10,6 +10,8 @@ import { supabase } from '../../lib/supabase';
 const NAV = [
   { icon: '🛍️', label: 'ALONA Products',         href: '/admin/products' },
   { icon: '📦', label: 'Wholesale / Multi-Brand', href: '/admin/wholesale' },
+  { icon: '🎨', label: 'Customization',            href: '/admin/customization' },
+  { icon: '⭐', label: 'Reviews',                  href: '/admin/reviews' },
   { icon: '🌐', label: 'Website Content',          href: '/admin/content' },
   { icon: '👤', label: 'Profile & Settings',       href: '/admin/profile' },
 ];
@@ -72,7 +74,7 @@ export default function AdminLayout({ children }) {
 
   const handleLogout = async () => {
     await logout();
-    router.replace('/admin/login');
+    router.replace('/');
   };
 
   return (

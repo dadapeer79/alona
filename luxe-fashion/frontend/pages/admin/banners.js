@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
+import AdminLayout from '../../components/admin/AdminLayout';
 import { supabase } from '../../lib/supabase';
 import { useAuthStore } from '../../lib/store';
 import toast from 'react-hot-toast';
@@ -86,8 +87,9 @@ export default function AdminBanners() {
   };
 
   return (
-    <div>
-      <h1 className="text-3xl font-heading font-bold tracking-widest uppercase text-white mb-8">Hero Banners</h1>
+    <AdminLayout>
+      <div className="p-6 md:p-8 max-w-7xl mx-auto w-full">
+        <h1 className="text-3xl font-heading font-bold tracking-widest uppercase text-white mb-8">Hero Banners</h1>
 
       <form onSubmit={handleSave} className="glass border border-white/10 rounded-2xl p-6 mb-8 space-y-4">
         <h2 className="text-xl font-bold">{editingId ? 'Edit Banner' : 'Add New Banner'}</h2>
@@ -158,7 +160,8 @@ export default function AdminBanners() {
           ))}
         </div>
       )}
-    </div>
+      </div>
+    </AdminLayout>
   );
 }
 

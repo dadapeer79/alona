@@ -6,7 +6,7 @@
 
 const https = require('https');
 
-const PROJECT_REF = 'hzdolmodoleemiluxtmf';
+const PROJECT_REF = 'nbwzzwpkusthdhogogqi';
 const ACCESS_TOKEN = process.env.SUPABASE_ACCESS_TOKEN;
 
 if (!ACCESS_TOKEN) { console.error('❌  SUPABASE_ACCESS_TOKEN not set'); process.exit(1); }

@@ -13,7 +13,6 @@ const navLinks = [
   { label: 'Wholesale', href: '/wholesale' },
   { label: 'Sale', href: '/shop?filter=sale', accent: true },
   { label: 'Help', href: '/contact' },
-  { label: 'Admin', href: '/admin', admin: true },
 ];
 
 export default function Navbar() {

@@ -87,7 +87,6 @@ function HeroBannerTab() {
         is_active: form.is_active,
         display_order: parseInt(form.display_order) || 0,
         image_url: imageUrl,
-        updated_at: new Date().toISOString(),
       };
 
       if (editingId) {

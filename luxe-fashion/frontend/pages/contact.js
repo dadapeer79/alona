@@ -26,24 +26,25 @@ export default function ContactPage() {
 
   const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault();
-    if (!form.name.trim() || !form.email.trim() || !form.message.trim()) return;
-    setLoading(true);
-    setStatus(null);
-    try {
-      const API = getApiBaseUrl();
-      const res = await axios.post(`${API}/contact`, form);
-      if (res.data.success) {
-        setStatus('success');
-        setForm({ name: '', email: '', subject: subjects[0], message: '' });
-      }
-    } catch (err) {
+    if (!form.name.trim() || !form.email.trim() || !form.message.trim()) {
+      setErrorMsg('Please fill in all required fields.');
       setStatus('error');
-      setErrorMsg(err?.response?.data?.error || 'Something went wrong. Please try again.');
-    } finally {
-      setLoading(false);
+      return;
     }
+    
+    const number = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '917975213690';
+    let text = `Hi ALONA LABEL,%0A%0A`;
+    text += `*Name:* ${form.name.trim()}%0A`;
+    text += `*Contact / Email:* ${form.email.trim()}%0A`;
+    text += `*Subject:* ${form.subject}%0A%0A`;
+    text += `*Message:*%0A${form.message.trim()}`;
+    
+    window.open(`https://wa.me/${number}?text=${text}`, '_blank');
+    
+    setStatus('success');
+    setForm({ name: '', email: '', subject: subjects[0], message: '' });
   };
 
   return (

@@ -2,16 +2,11 @@ export const getApiBaseUrl = () => {
   const configuredUrl = process.env.NEXT_PUBLIC_API_URL;
 
   if (configuredUrl) {
+    // If it's a relative path like /api, return as-is (Next.js API routes)
+    if (configuredUrl.startsWith('/')) return configuredUrl.replace(/\/$/, '');
     return configuredUrl.replace(/\/$/, '');
   }
 
-  if (typeof window !== 'undefined') {
-    const { protocol, hostname } = window.location;
-    const apiProtocol = protocol === 'https:' ? 'https:' : 'http:';
-    const apiHost = ['localhost', '127.0.0.1'].includes(hostname) ? 'localhost' : hostname;
-
-    return `${apiProtocol}//${apiHost}:5000/api`;
-  }
-
-  return 'http://localhost:5000/api';
+  // Default: use Next.js API routes (same origin)
+  return '/api';
 };

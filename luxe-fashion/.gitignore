@@ -1,19 +1,30 @@
 # Node modules
 node_modules/
 **/node_modules/
+/.pnp
+.pnp.js
 
-# Environment files
+# Environment files (NEVER commit real credentials)
 .env
+.env.*
 .env.local
 .env.production
+.env.development
 .env.development.local
 .env.test.local
 .env.production.local
 
-# Build outputs
+# Preserve templates only
+!.env.example
+!.env.local.example
+
+# Next.js & Build outputs
 .next/
+out/
+/out/
 dist/
 build/
+.vercel/
 
 # OS files
 .DS_Store
@@ -23,8 +34,11 @@ Thumbs.db
 logs/
 *.log
 npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
 
-# Temporary workspace marker files
+# Backups & Temporary workspace files
+*.bak
 tmpclaude-*
 **/tmpclaude-*
 
@@ -33,9 +47,6 @@ tmpclaude-*
 .idea/
 *.swp
 
-# Vercel
-.vercel/
-
-# Cloudinary temp uploads
+# Cloudinary / local uploads
 uploads/
 public/uploads/

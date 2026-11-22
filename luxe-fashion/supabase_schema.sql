@@ -148,6 +148,20 @@ CREATE TABLE public.customization_posts (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now())
 );
 
+-- 12. Reviews
+CREATE TABLE public.reviews (
+    id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+    product_id UUID REFERENCES public.products(id) ON DELETE CASCADE,
+    user_id UUID,
+    user_name TEXT,
+    user_avatar TEXT,
+    rating INTEGER CHECK (rating >= 1 AND rating <= 5),
+    title TEXT,
+    comment TEXT,
+    is_approved BOOLEAN DEFAULT false,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now())
+);
+
 
 -- ============================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
@@ -165,6 +179,7 @@ ALTER TABLE public.settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.coupons ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.customization_posts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reviews ENABLE ROW LEVEL SECURITY;
 -- Create Admin Check Function
 CREATE OR REPLACE FUNCTION public.is_admin()
 RETURNS BOOLEAN AS $$
@@ -186,6 +201,9 @@ CREATE POLICY "Public can view active content" ON public.site_content FOR SELECT
 CREATE POLICY "Public can view settings" ON public.settings FOR SELECT USING (true);
 CREATE POLICY "Public can view active customization posts" ON public.customization_posts FOR SELECT USING (is_published = true);
 CREATE POLICY "Public can view active coupons" ON public.coupons FOR SELECT USING (is_active = true);
+CREATE POLICY "Public can view approved reviews" ON public.reviews FOR SELECT USING (is_approved = true);
+CREATE POLICY "Users can create reviews" ON public.reviews FOR INSERT WITH CHECK (true); -- Requires further auth check or open for simplicity
+
 
 -- Admin Full Access Policies (Admins can do everything)
 CREATE POLICY "Admin full access products" ON public.products FOR ALL USING (public.is_admin());
@@ -199,6 +217,7 @@ CREATE POLICY "Admin full access orders" ON public.orders FOR ALL USING (public.
 CREATE POLICY "Admin full access profiles" ON public.profiles FOR ALL USING (public.is_admin());
 CREATE POLICY "Admin full access coupons" ON public.coupons FOR ALL USING (public.is_admin());
 CREATE POLICY "Admin full access customization posts" ON public.customization_posts FOR ALL USING (public.is_admin());
+CREATE POLICY "Admin full access reviews" ON public.reviews FOR ALL USING (public.is_admin());
 
 -- Profile auto-creation trigger for auth.users
 CREATE OR REPLACE FUNCTION public.handle_new_user()

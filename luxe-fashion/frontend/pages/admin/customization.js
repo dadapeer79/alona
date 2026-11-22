@@ -1,8 +1,15 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
+import AdminLayout from '../../components/admin/AdminLayout';
 import { supabase } from '../../lib/supabase';
 import { useAuthStore } from '../../lib/store';
 import toast from 'react-hot-toast';
+
+const TABS = [
+  { id: 'portfolio', label: '🎨 Portfolio / CMS' },
+  { id: 'products', label: '👕 T-Shirt Products' },
+  { id: 'pricing', label: '🏷️ Bulk Pricing Slabs' },
+];
 
 export default function AdminCustomization() {
   const { user } = useAuthStore();
@@ -10,7 +17,7 @@ export default function AdminCustomization() {
   const [products, setProducts] = useState([]);
   const [pricing, setPricing] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('products');
+  const [activeTab, setActiveTab] = useState('portfolio');
   const [form, setForm] = useState({ name: '', description: '', is_active: true, images: [], available_sizes: [] });
   const [pricingForm, setPricingForm] = useState({ min_quantity: '', max_quantity: '', price_per_unit: '', is_active: true });
   const [editingId, setEditingId] = useState(null);
@@ -25,7 +32,10 @@ export default function AdminCustomization() {
   const [imageFile, setImageFile] = useState(null);
 
   useEffect(() => {
-    if (user?.role !== 'admin') { router.push('/admin/login'); return; }
+    if (user?.role !== 'admin') {
+      router.push('/admin/login');
+      return;
+    }
     fetchAll();
   }, [user]);
 
@@ -157,168 +167,498 @@ export default function AdminCustomization() {
   };
 
   return (
-    <div>
-      <h1 className="text-3xl font-heading font-bold tracking-widest uppercase text-white mb-8">Customization</h1>
+    <AdminLayout>
+      <div className="p-6 md:p-8 max-w-7xl mx-auto w-full">
+        {/* Page Header */}
+        <div className="mb-8">
+          <h1 className="text-2xl md:text-3xl font-heading font-bold tracking-widest uppercase text-white">Customization CMS</h1>
+          <p className="text-white/40 text-xs md:text-sm mt-1">Manage portfolio showcases, custom base products, and bulk pricing slabs</p>
+        </div>
 
-      <div className="flex gap-2 mb-8 border-b border-white/10 pb-4">
-        <button onClick={() => setActiveTab('portfolio')} className={`px-5 py-2.5 rounded-xl text-sm font-medium transition-all ${activeTab === 'portfolio' ? 'gradient-neon text-black' : 'glass text-white/60 hover:text-white'}`}>Portfolio / CMS</button>
-        <button onClick={() => setActiveTab('products')} className={`px-5 py-2.5 rounded-xl text-sm font-medium transition-all ${activeTab === 'products' ? 'gradient-neon text-black' : 'glass text-white/60 hover:text-white'}`}>T-Shirt Products</button>
-        <button onClick={() => setActiveTab('pricing')} className={`px-5 py-2.5 rounded-xl text-sm font-medium transition-all ${activeTab === 'pricing' ? 'gradient-neon text-black' : 'glass text-white/60 hover:text-white'}`}>Bulk Pricing Slabs</button>
-      </div>
-
-      {activeTab === 'products' && (
-        <>
-          <form onSubmit={handleSaveProduct} className="glass border border-white/10 rounded-2xl p-6 mb-8 space-y-4">
-            <h2 className="text-xl font-bold">{editingId ? 'Edit Product' : 'Add Customization Product'}</h2>
-            <input required value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} className="input-alona" placeholder="Plain White T-Shirt *" />
-            <textarea value={form.description} onChange={e => setForm(f => ({...f, description: e.target.value}))} rows={2} className="input-alona resize-none" placeholder="Description" />
-            <div>
-              <label className="text-xs text-white/50 uppercase tracking-wider">Product Image</label>
-              <input type="file" accept="image/*" onChange={e => setImageFile(e.target.files[0])} className="block mt-2 text-sm text-white/60" />
-            </div>
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <input type="checkbox" checked={form.is_active} onChange={e => setForm(f => ({...f, is_active: e.target.checked}))} className="accent-neon w-4 h-4" />
-              Active / Visible on website
-            </label>
-            <button type="submit" disabled={saving} className="px-8 py-3 gradient-neon text-black font-bold rounded-xl disabled:opacity-50">
-              {saving ? 'Saving...' : 'Save Product'}
+        {/* Tab Navigation */}
+        <div className="flex gap-2 mb-8 border-b border-white/10 pb-0 overflow-x-auto no-scrollbar">
+          {TABS.map(tab => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-5 py-2.5 text-sm font-medium rounded-t-xl border-b-2 transition-all whitespace-nowrap -mb-px ${
+                activeTab === tab.id
+                  ? 'border-neon text-neon bg-neon/5'
+                  : 'border-transparent text-white/40 hover:text-white'
+              }`}
+            >
+              {tab.label}
             </button>
-          </form>
+          ))}
+        </div>
 
-          {loading ? <div className="flex justify-center py-10"><div className="w-8 h-8 border-4 border-neon border-t-transparent rounded-full animate-spin" /></div> : (
-            <div className="space-y-3">
-              {products.map(p => (
-                <div key={p.id} className="glass border border-white/10 rounded-xl p-4 flex items-center gap-4">
-                  {p.images?.[0] && <img src={p.images[0]} alt="" className="w-14 h-14 object-cover rounded-lg" />}
-                  <div className="flex-1">
-                    <p className="font-bold">{p.name}</p>
-                    <p className="text-xs text-white/40">{p.description}</p>
-                  </div>
-                  <div className="flex gap-2">
-                    <button onClick={() => { setForm(p); setEditingId(p.id); }} className="px-3 py-1.5 bg-blue-500/20 text-blue-400 rounded-lg text-xs">Edit</button>
-                    <button onClick={() => handleDeleteProduct(p.id)} className="px-3 py-1.5 bg-red-500/20 text-red-400 rounded-lg text-xs">Delete</button>
-                  </div>
+        {/* ======================================================== */}
+        {/* TAB 1: PORTFOLIO / CMS                                   */}
+        {/* ======================================================== */}
+        {activeTab === 'portfolio' && (
+          <div className="space-y-8">
+            <form onSubmit={handleSavePost} className="glass border border-white/10 rounded-2xl p-6 md:p-8 space-y-6">
+              <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                <h2 className="text-lg md:text-xl font-bold text-white flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-neon"></span>
+                  {editingPostId ? 'Edit Portfolio Showcase' : 'Add New Portfolio Showcase'}
+                </h2>
+                {editingPostId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingPostId(null);
+                      setPostForm({ title: '', description: '', price: '', category: '', is_published: true });
+                      setPostImageFile(null);
+                    }}
+                    className="text-xs text-white/40 hover:text-white transition-colors"
+                  >
+                    Cancel Editing
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div>
+                  <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">Showcase Title *</label>
+                  <input
+                    required
+                    value={postForm.title}
+                    onChange={e => setPostForm(f => ({ ...f, title: e.target.value }))}
+                    className="input-alona w-full"
+                    placeholder="e.g. Custom Chenille Oversized Tee"
+                  />
                 </div>
-              ))}
-            </div>
-          )}
-        </>
-      )}
 
-      {activeTab === 'pricing' && (
-        <>
-          <form onSubmit={handleSavePricing} className="glass border border-white/10 rounded-2xl p-6 mb-8 space-y-4">
-            <h2 className="text-xl font-bold">Add Pricing Slab</h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="text-xs text-white/50 uppercase tracking-wider">Min Quantity *</label>
-                <input type="number" required value={pricingForm.min_quantity} onChange={e => setPricingForm(f => ({...f, min_quantity: e.target.value}))} className="input-alona mt-1" placeholder="1" />
-              </div>
-              <div>
-                <label className="text-xs text-white/50 uppercase tracking-wider">Max Quantity (blank = unlimited)</label>
-                <input type="number" value={pricingForm.max_quantity} onChange={e => setPricingForm(f => ({...f, max_quantity: e.target.value}))} className="input-alona mt-1" placeholder="9" />
-              </div>
-              <div>
-                <label className="text-xs text-white/50 uppercase tracking-wider">Price per piece (₹) *</label>
-                <input type="number" required value={pricingForm.price_per_unit} onChange={e => setPricingForm(f => ({...f, price_per_unit: e.target.value}))} className="input-alona mt-1" placeholder="900" />
-              </div>
-            </div>
-            <button type="submit" disabled={saving} className="px-8 py-3 gradient-neon text-black font-bold rounded-xl disabled:opacity-50">
-              {saving ? 'Saving...' : 'Add Pricing Slab'}
-            </button>
-          </form>
+                <div>
+                  <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">Estimated Price (₹)</label>
+                  <input
+                    type="number"
+                    value={postForm.price}
+                    onChange={e => setPostForm(f => ({ ...f, price: e.target.value }))}
+                    className="input-alona w-full"
+                    placeholder="e.g. 899"
+                  />
+                </div>
 
-          {loading ? <div className="flex justify-center py-10"><div className="w-8 h-8 border-4 border-neon border-t-transparent rounded-full animate-spin" /></div> : (
-            <div className="glass border border-white/10 rounded-2xl overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="border-b border-white/10 text-white/40 text-xs uppercase tracking-wider">
-                  <tr><th className="text-left px-6 py-3">Min Qty</th><th className="text-left px-6 py-3">Max Qty</th><th className="text-left px-6 py-3">Price/pc</th><th className="text-right px-6 py-3">Action</th></tr>
-                </thead>
-                <tbody className="divide-y divide-white/5">
-                  {pricing.map(row => (
-                    <tr key={row.id} className="hover:bg-white/5">
-                      <td className="px-6 py-4 font-bold">{row.min_quantity}</td>
-                      <td className="px-6 py-4 text-white/60">{row.max_quantity || '∞'}</td>
-                      <td className="px-6 py-4 text-neon font-bold">₹{row.price_per_unit}</td>
-                      <td className="px-6 py-4 text-right"><button onClick={() => handleDeletePricing(row.id)} className="px-3 py-1 bg-red-500/20 text-red-400 rounded-lg text-xs">Delete</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {pricing.length === 0 && <p className="text-center py-8 text-white/30">No pricing slabs yet.</p>}
-            </div>
-          )}
-        </>
-      )}
-      {activeTab === 'portfolio' && (
-        <>
-          <form onSubmit={handleSavePost} className="glass border border-white/10 rounded-2xl p-6 mb-8 space-y-4">
-            <h2 className="text-xl font-bold">{editingPostId ? 'Edit Post' : 'Add Portfolio Post'}</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs text-white/50 uppercase tracking-wider">Title *</label>
-                <input required value={postForm.title} onChange={e => setPostForm(f => ({...f, title: e.target.value}))} className="input-alona mt-1" placeholder="Custom Oversized Tee" />
-              </div>
-              <div>
-                <label className="text-xs text-white/50 uppercase tracking-wider">Price (₹)</label>
-                <input type="number" value={postForm.price} onChange={e => setPostForm(f => ({...f, price: e.target.value}))} className="input-alona mt-1" placeholder="799" />
-              </div>
-              <div className="md:col-span-2">
-                <label className="text-xs text-white/50 uppercase tracking-wider">Description</label>
-                <textarea value={postForm.description} onChange={e => setPostForm(f => ({...f, description: e.target.value}))} rows={2} className="input-alona mt-1 resize-none" placeholder="Description of the work..." />
-              </div>
-              <div>
-                <label className="text-xs text-white/50 uppercase tracking-wider">Category</label>
-                <input value={postForm.category} onChange={e => setPostForm(f => ({...f, category: e.target.value}))} className="input-alona mt-1" placeholder="e.g. Embroidery, Screen Print" />
-              </div>
-              <div>
-                <label className="text-xs text-white/50 uppercase tracking-wider">Image *</label>
-                <input type={editingPostId && postForm.image_url ? 'file' : 'file'} required={!editingPostId || !postForm.image_url} accept="image/*" onChange={e => setPostImageFile(e.target.files[0])} className="block mt-2 text-sm text-white/60" />
-                {postForm.image_url && <img src={postForm.image_url} alt="" className="h-10 mt-2 rounded object-cover" />}
-              </div>
-            </div>
-            
-            <label className="flex items-center gap-2 text-sm cursor-pointer mt-4">
-              <input type="checkbox" checked={postForm.is_published} onChange={e => setPostForm(f => ({...f, is_published: e.target.checked}))} className="accent-neon w-4 h-4" />
-              Published / Visible on website
-            </label>
-            <button type="submit" disabled={saving} className="mt-4 px-8 py-3 gradient-neon text-black font-bold rounded-xl disabled:opacity-50">
-              {saving ? 'Saving...' : 'Save Portfolio Post'}
-            </button>
-          </form>
+                <div>
+                  <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">Craft / Technique</label>
+                  <input
+                    value={postForm.category}
+                    onChange={e => setPostForm(f => ({ ...f, category: e.target.value }))}
+                    className="input-alona w-full"
+                    placeholder="e.g. High-Density Puff Print, Chenille Patch"
+                  />
+                </div>
 
-          {loading ? <div className="flex justify-center py-10"><div className="w-8 h-8 border-4 border-neon border-t-transparent rounded-full animate-spin" /></div> : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {posts.map(post => (
-                <div key={post.id} className="glass border border-white/10 rounded-xl overflow-hidden flex flex-col">
-                  {post.image_url ? (
-                    <img src={post.image_url} alt={post.title} className="w-full h-48 object-cover bg-white/5" />
-                  ) : (
-                    <div className="w-full h-48 bg-white/5 flex items-center justify-center">No Image</div>
+                <div>
+                  <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">Showcase Image *</label>
+                  <input
+                    type="file"
+                    required={!editingPostId || !postForm.image_url}
+                    accept="image/*"
+                    onChange={e => setPostImageFile(e.target.files[0])}
+                    className="block w-full text-sm text-white/60 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-white/10 file:text-white hover:file:bg-white/20 file:cursor-pointer cursor-pointer"
+                  />
+                  {postForm.image_url && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <img src={postForm.image_url} alt="" className="h-12 w-12 rounded-lg object-cover border border-white/10" />
+                      <span className="text-[11px] text-white/40 truncate max-w-xs">Current image attached</span>
+                    </div>
                   )}
-                  <div className="p-5 flex-1 flex flex-col">
-                    <div className="flex justify-between items-start mb-2">
-                      <h3 className="font-bold text-lg leading-tight">{post.title}</h3>
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full ${post.is_published ? 'bg-green-500/20 text-green-400' : 'bg-white/10 text-white/50'}`}>
-                        {post.is_published ? 'Published' : 'Hidden'}
-                      </span>
-                    </div>
-                    {post.price && <p className="text-neon font-bold mb-2">₹{post.price}</p>}
-                    <p className="text-xs text-white/50 mb-4 flex-1 line-clamp-3">{post.description}</p>
-                    <div className="flex gap-2 pt-4 border-t border-white/10">
-                      <button onClick={() => { setPostForm(post); setEditingPostId(post.id); window.scrollTo(0, 0); }} className="flex-1 py-2 bg-blue-500/20 text-blue-400 rounded-lg text-xs font-semibold hover:bg-blue-500/30">Edit</button>
-                      <button onClick={() => handleDeletePost(post.id)} className="flex-1 py-2 bg-red-500/20 text-red-400 rounded-lg text-xs font-semibold hover:bg-red-500/30">Delete</button>
-                    </div>
-                  </div>
                 </div>
-              ))}
-              {posts.length === 0 && <div className="col-span-full text-center py-12 text-white/40 glass rounded-xl border border-white/5">No portfolio posts yet. Add one above.</div>}
-            </div>
-          )}
-        </>
-      )}
 
-    </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">Project Description</label>
+                  <textarea
+                    value={postForm.description}
+                    onChange={e => setPostForm(f => ({ ...f, description: e.target.value }))}
+                    rows={3}
+                    className="input-alona w-full resize-none"
+                    placeholder="Describe the fabric, design details, print technique, client specs..."
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-2 border-t border-white/5">
+                <label className="flex items-center gap-2.5 text-sm cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={postForm.is_published}
+                    onChange={e => setPostForm(f => ({ ...f, is_published: e.target.checked }))}
+                    className="accent-neon w-4 h-4 rounded cursor-pointer"
+                  />
+                  <span className="text-white/70">Published & Visible on Website</span>
+                </label>
+
+                <div className="flex items-center gap-3">
+                  {editingPostId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingPostId(null);
+                        setPostForm({ title: '', description: '', price: '', category: '', is_published: true });
+                        setPostImageFile(null);
+                      }}
+                      className="px-5 py-2.5 rounded-xl border border-white/10 text-white/60 hover:text-white text-sm transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="px-6 py-2.5 gradient-neon text-black font-bold rounded-xl disabled:opacity-50 text-sm transition-all hover:shadow-[0_0_20px_rgba(200,255,0,0.3)]"
+                  >
+                    {saving ? 'Saving...' : editingPostId ? 'Update Showcase' : 'Save Showcase'}
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            {/* Showcase Grid */}
+            <div>
+              <h3 className="text-lg font-bold text-white mb-4">Existing Showcase Posts ({posts.length})</h3>
+              {loading ? (
+                <div className="flex justify-center py-12"><div className="w-8 h-8 border-4 border-neon border-t-transparent rounded-full animate-spin" /></div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {posts.map(post => (
+                    <div key={post.id} className="glass border border-white/10 rounded-2xl overflow-hidden flex flex-col hover:border-white/20 transition-all">
+                      <div className="w-full h-48 bg-white/5 relative overflow-hidden">
+                        {post.image_url ? (
+                          <img src={post.image_url} alt={post.title} className="w-full h-full object-cover" />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-white/30 text-xs">No Image</div>
+                        )}
+                        <span className={`absolute top-3 right-3 text-[10px] uppercase font-bold tracking-wider px-2.5 py-1 rounded-full backdrop-blur-md ${
+                          post.is_published ? 'bg-green-500/20 text-green-400 border border-green-500/30' : 'bg-white/10 text-white/50 border border-white/10'
+                        }`}>
+                          {post.is_published ? 'Published' : 'Hidden'}
+                        </span>
+                      </div>
+
+                      <div className="p-5 flex-1 flex flex-col justify-between">
+                        <div>
+                          {post.category && (
+                            <span className="text-[10px] font-mono text-neon uppercase tracking-widest block mb-1">
+                              {post.category}
+                            </span>
+                          )}
+                          <h4 className="font-bold text-white text-base leading-snug line-clamp-1 mb-1">{post.title}</h4>
+                          {post.price && <p className="text-neon font-bold text-sm mb-2">₹{post.price}</p>}
+                          <p className="text-xs text-white/50 line-clamp-2 leading-relaxed mb-4">{post.description || 'No description provided.'}</p>
+                        </div>
+
+                        <div className="flex items-center gap-2 pt-3 border-t border-white/5">
+                          <button
+                            onClick={() => {
+                              setPostForm(post);
+                              setEditingPostId(post.id);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className="flex-1 py-2 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 rounded-lg text-xs font-semibold transition-colors"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => handleDeletePost(post.id)}
+                            className="flex-1 py-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-lg text-xs font-semibold transition-colors"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  {posts.length === 0 && (
+                    <div className="col-span-full text-center py-12 text-white/40 glass rounded-2xl border border-white/5">
+                      No portfolio showcases added yet. Use the form above to add your first work!
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ======================================================== */}
+        {/* TAB 2: T-SHIRT PRODUCTS                                  */}
+        {/* ======================================================== */}
+        {activeTab === 'products' && (
+          <div className="space-y-8">
+            <form onSubmit={handleSaveProduct} className="glass border border-white/10 rounded-2xl p-6 md:p-8 space-y-6">
+              <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                <h2 className="text-lg md:text-xl font-bold text-white flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-neon"></span>
+                  {editingId ? 'Edit Customization Base Product' : 'Add Customization Base Product'}
+                </h2>
+                {editingId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingId(null);
+                      setForm({ name: '', description: '', is_active: true, images: [], available_sizes: [] });
+                      setImageFile(null);
+                    }}
+                    className="text-xs text-white/40 hover:text-white transition-colors"
+                  >
+                    Cancel Editing
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div>
+                  <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">Product Name *</label>
+                  <input
+                    required
+                    value={form.name}
+                    onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+                    className="input-alona w-full"
+                    placeholder="e.g. 240 GSM French Terry Heavyweight Tee"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">Product Image</label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={e => setImageFile(e.target.files[0])}
+                    className="block w-full text-sm text-white/60 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-white/10 file:text-white hover:file:bg-white/20 file:cursor-pointer cursor-pointer"
+                  />
+                  {form.images?.[0] && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <img src={form.images[0]} alt="" className="h-10 w-10 rounded-lg object-cover border border-white/10" />
+                      <span className="text-[11px] text-white/40 truncate max-w-xs">Existing image attached</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">Product Details / Description</label>
+                  <textarea
+                    value={form.description}
+                    onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
+                    rows={3}
+                    className="input-alona w-full resize-none"
+                    placeholder="Describe GSM, fit (oversized/regular), fabric composition, rib collar..."
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-2 border-t border-white/5">
+                <label className="flex items-center gap-2.5 text-sm cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={form.is_active}
+                    onChange={e => setForm(f => ({ ...f, is_active: e.target.checked }))}
+                    className="accent-neon w-4 h-4 rounded cursor-pointer"
+                  />
+                  <span className="text-white/70">Active & Visible on Website</span>
+                </label>
+
+                <div className="flex items-center gap-3">
+                  {editingId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingId(null);
+                        setForm({ name: '', description: '', is_active: true, images: [], available_sizes: [] });
+                        setImageFile(null);
+                      }}
+                      className="px-5 py-2.5 rounded-xl border border-white/10 text-white/60 hover:text-white text-sm transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="px-6 py-2.5 gradient-neon text-black font-bold rounded-xl disabled:opacity-50 text-sm transition-all hover:shadow-[0_0_20px_rgba(200,255,0,0.3)]"
+                  >
+                    {saving ? 'Saving...' : editingId ? 'Update Product' : 'Save Product'}
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            {/* Products Grid */}
+            <div>
+              <h3 className="text-lg font-bold text-white mb-4">Available Base Products ({products.length})</h3>
+              {loading ? (
+                <div className="flex justify-center py-12"><div className="w-8 h-8 border-4 border-neon border-t-transparent rounded-full animate-spin" /></div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {products.map(p => (
+                    <div key={p.id} className="glass border border-white/10 rounded-2xl p-4 flex items-center gap-4 hover:border-white/20 transition-all">
+                      <div className="w-16 h-16 rounded-xl bg-white/5 flex-shrink-0 overflow-hidden border border-white/10">
+                        {p.images?.[0] ? (
+                          <img src={p.images[0]} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-white/30 text-[10px]">No Image</div>
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-1">
+                          <p className="font-bold text-white text-sm truncate">{p.name}</p>
+                          <span className={`text-[9px] uppercase px-2 py-0.5 rounded-full ${
+                            p.is_active ? 'bg-green-500/20 text-green-400' : 'bg-white/10 text-white/40'
+                          }`}>
+                            {p.is_active ? 'Active' : 'Inactive'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-white/40 truncate">{p.description || 'No description'}</p>
+                      </div>
+                      <div className="flex gap-2 flex-shrink-0">
+                        <button
+                          onClick={() => {
+                            setForm(p);
+                            setEditingId(p.id);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className="px-3 py-1.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 rounded-lg text-xs font-semibold transition-colors"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => handleDeleteProduct(p.id)}
+                          className="px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-lg text-xs font-semibold transition-colors"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {products.length === 0 && (
+                    <div className="col-span-full text-center py-12 text-white/40 glass rounded-2xl border border-white/5">
+                      No base products added yet. Add your first blank tee or apparel above!
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ======================================================== */}
+        {/* TAB 3: BULK PRICING SLABS                                */}
+        {/* ======================================================== */}
+        {activeTab === 'pricing' && (
+          <div className="space-y-8">
+            <form onSubmit={handleSavePricing} className="glass border border-white/10 rounded-2xl p-6 md:p-8 space-y-6">
+              <h2 className="text-lg md:text-xl font-bold text-white flex items-center gap-2 border-b border-white/10 pb-4">
+                <span className="w-2.5 h-2.5 rounded-full bg-neon"></span>
+                Add New Pricing Slab
+              </h2>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                <div>
+                  <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">Minimum Quantity *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={pricingForm.min_quantity}
+                    onChange={e => setPricingForm(f => ({ ...f, min_quantity: e.target.value }))}
+                    className="input-alona w-full"
+                    placeholder="e.g. 10"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">Maximum Quantity</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={pricingForm.max_quantity}
+                    onChange={e => setPricingForm(f => ({ ...f, max_quantity: e.target.value }))}
+                    className="input-alona w-full"
+                    placeholder="Leave blank for unlimited"
+                  />
+                  <span className="text-[11px] text-white/30 mt-1 block">Blank = No upper limit</span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">Price Per Unit (₹) *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={pricingForm.price_per_unit}
+                    onChange={e => setPricingForm(f => ({ ...f, price_per_unit: e.target.value }))}
+                    className="input-alona w-full"
+                    placeholder="e.g. 650"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2 border-t border-white/5">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-6 py-2.5 gradient-neon text-black font-bold rounded-xl disabled:opacity-50 text-sm transition-all hover:shadow-[0_0_20px_rgba(200,255,0,0.3)]"
+                >
+                  {saving ? 'Adding...' : 'Add Pricing Slab'}
+                </button>
+              </div>
+            </form>
+
+            {/* Slabs Table */}
+            <div>
+              <h3 className="text-lg font-bold text-white mb-4">Active Pricing Slabs</h3>
+              {loading ? (
+                <div className="flex justify-center py-12"><div className="w-8 h-8 border-4 border-neon border-t-transparent rounded-full animate-spin" /></div>
+              ) : (
+                <div className="glass border border-white/10 rounded-2xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="border-b border-white/10 text-white/40 text-xs uppercase tracking-wider bg-white/5">
+                        <tr>
+                          <th className="text-left px-6 py-4">Quantity Range</th>
+                          <th className="text-left px-6 py-4">Price / Piece</th>
+                          <th className="text-left px-6 py-4">Status</th>
+                          <th className="text-right px-6 py-4">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {pricing.map(row => (
+                          <tr key={row.id} className="hover:bg-white/5 transition-colors">
+                            <td className="px-6 py-4 font-semibold text-white">
+                              {row.min_quantity} – {row.max_quantity ? `${row.max_quantity} pcs` : 'Above (Unlimited)'}
+                            </td>
+                            <td className="px-6 py-4 text-neon font-bold text-base">
+                              ₹{row.price_per_unit}
+                            </td>
+                            <td className="px-6 py-4">
+                              <span className="text-[10px] uppercase font-bold tracking-wider px-2.5 py-1 rounded-full bg-green-500/20 text-green-400 border border-green-500/30">
+                                Active
+                              </span>
+                            </td>
+                            <td className="px-6 py-4 text-right">
+                              <button
+                                onClick={() => handleDeletePricing(row.id)}
+                                className="px-3.5 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-lg text-xs font-semibold transition-colors"
+                              >
+                                Delete
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {pricing.length === 0 && (
+                    <p className="text-center py-12 text-white/30 text-sm">No pricing slabs configured yet.</p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </AdminLayout>
   );
 }
 

@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "db:setup": "node scripts/db-setup.js",
-    "supabase:setup": "npx supabase link --project-ref hzdolmodoleemiluxtmf && npx supabase db push"
+    "supabase:setup": "npx supabase link --project-ref nbwzzwpkusthdhogogqi && npx supabase db push"
   },
   "dependencies": {
     "@next-auth/mongodb-adapter": "^1.1.3",
