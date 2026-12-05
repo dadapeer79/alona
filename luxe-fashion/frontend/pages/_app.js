@@ -12,6 +12,7 @@ import CustomCursor from '../components/ui/CustomCursor';
 import AnnouncementBar from '../components/ui/AnnouncementBar';
 import { trackPageView } from '../lib/analytics';
 import { checkSupabaseHealth } from '../lib/supabaseHealth';
+import { useWhatsAppStore } from '../lib/whatsapp';
 import '../styles/globals.css';
 
 // Google Fonts loaded via _document.js
@@ -26,13 +27,15 @@ export default function App({ Component, pageProps }) {
     trackPageView(router.asPath);
     router.events.on('routeChangeComplete', onRouteChangeComplete);
 
-    // Initial Supabase health check on app load
+    // Initial Supabase health check & WhatsApp settings load on app load
     checkSupabaseHealth(true);
+    useWhatsAppStore.getState().fetchWhatsAppNumber(true);
 
-    // Smart visibility check - verify DB if user returns after inactivity
+    // Smart visibility check - verify DB & refresh settings if user returns after inactivity
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         checkSupabaseHealth(false);
+        useWhatsAppStore.getState().fetchWhatsAppNumber(true);
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);

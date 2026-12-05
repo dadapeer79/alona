@@ -6,8 +6,7 @@ import { useState } from 'react';
 import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
 import { motion } from 'framer-motion';
-import axios from 'axios';
-import { getApiBaseUrl } from '../lib/apiBaseUrl';
+import { openWhatsApp } from '../lib/whatsapp';
 
 const subjects = [
   'Order Issue',
@@ -26,7 +25,7 @@ export default function ContactPage() {
 
   const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.name.trim() || !form.email.trim() || !form.message.trim()) {
       setErrorMsg('Please fill in all required fields.');
@@ -34,17 +33,26 @@ export default function ContactPage() {
       return;
     }
     
-    const number = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '917975213690';
+    setLoading(true);
     let text = `Hi ALONA LABEL,%0A%0A`;
     text += `*Name:* ${form.name.trim()}%0A`;
     text += `*Contact / Email:* ${form.email.trim()}%0A`;
     text += `*Subject:* ${form.subject}%0A%0A`;
     text += `*Message:*%0A${form.message.trim()}`;
     
-    window.open(`https://wa.me/${number}?text=${text}`, '_blank');
-    
-    setStatus('success');
-    setForm({ name: '', email: '', subject: subjects[0], message: '' });
+    const opened = await openWhatsApp({
+      encodedText: text,
+      onError: (msg) => {
+        setErrorMsg(msg);
+        setStatus('error');
+      },
+    });
+    setLoading(false);
+
+    if (opened) {
+      setStatus('success');
+      setForm({ name: '', email: '', subject: subjects[0], message: '' });
+    }
   };
 
   return (

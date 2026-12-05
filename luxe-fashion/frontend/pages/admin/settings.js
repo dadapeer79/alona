@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { supabase } from '../../lib/supabase';
+import { useWhatsAppStore, validateAndNormalizeWhatsAppNumber } from '../../lib/whatsapp';
 import toast from 'react-hot-toast';
 
 export default function AdminSettings() {
@@ -14,40 +15,78 @@ export default function AdminSettings() {
   const [freeShippingThreshold, setFreeShippingThreshold] = useState('');
 
   useEffect(() => {
+    let active = true;
     const fetchSettings = async () => {
       try {
-        const { data, error } = await supabase.from('settings').select('*').eq('id', 'global').single();
-        if (error && error.code !== 'PGRST116') throw error; // ignore not found
-        if (data) {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) return;
+
+        const res = await fetch('/api/admin/settings', {
+          cache: 'no-store',
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+          },
+        });
+        const json = await res.json();
+        if (!active) return;
+        if (res.ok && json?.settings) {
+          const data = json.settings;
           setWhatsappNumber(data.whatsapp_number || '');
           setContactEmail(data.contact_email || '');
           setStoreAddress(data.store_address || '');
-          setShippingFlatRate(data.shipping_flat_rate || '');
-          setFreeShippingThreshold(data.free_shipping_threshold || '');
+          setShippingFlatRate(data.shipping_flat_rate ?? '');
+          setFreeShippingThreshold(data.free_shipping_threshold ?? '');
+        } else if (res.status !== 404) {
+          throw new Error(json?.error || 'Failed to load settings');
         }
       } catch (error) {
-        toast.error('Failed to load settings');
+        if (active) toast.error('Failed to load settings');
       }
     };
     fetchSettings();
+    return () => { active = false; };
   }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const validation = validateAndNormalizeWhatsAppNumber(whatsappNumber);
+    if (!validation.valid) {
+      toast.error(validation.error);
+      return;
+    }
+
     setLoading(true);
 
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        toast.error('Admin session expired. Please log in again.');
+        return;
+      }
+
       const payload = {
-        id: 'global',
-        whatsapp_number: whatsappNumber,
+        whatsapp_number: validation.number,
         contact_email: contactEmail,
         store_address: storeAddress,
         shipping_flat_rate: parseFloat(shippingFlatRate) || 0,
         free_shipping_threshold: parseFloat(freeShippingThreshold) || 0,
-        updated_at: new Date().toISOString()
       };
-      const { error } = await supabase.from('settings').upsert(payload);
-      if (error) throw error;
+
+      const res = await fetch('/api/admin/settings', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to save settings');
+
+      const savedNumber = data.settings?.whatsapp_number || validation.number;
+      setWhatsappNumber(savedNumber);
+      useWhatsAppStore.getState().setWhatsAppNumber(savedNumber);
       toast.success('Settings updated successfully');
     } catch (error) {
       toast.error('Error saving settings: ' + error.message);

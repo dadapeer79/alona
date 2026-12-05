@@ -7,6 +7,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useCartStore, useUIStore } from '../../lib/store';
 import { supabase } from '../../lib/supabase';
+import { openWhatsApp } from '../../lib/whatsapp';
 import toast from 'react-hot-toast';
 
 export default function CartDrawer() {
@@ -15,7 +16,7 @@ export default function CartDrawer() {
   const subtotal = getSubtotal();
   const discount = getDiscountAmount();
   const finalTotal = getFinalTotal();
-  
+
   const [couponInput, setCouponInput] = useState('');
   const [isApplying, setIsApplying] = useState(false);
 
@@ -28,20 +29,20 @@ export default function CartDrawer() {
         .select('*')
         .eq('code', couponInput.trim().toUpperCase())
         .single();
-      
+
       if (error || !coupon) {
         // Fallback to legacy API if not in supabase
         const { couponAPI } = await import('../../lib/api');
         try {
           const res = await couponAPI.validate(couponInput.trim(), subtotal);
           if (res.data && res.data.coupon) {
-             applyCoupon(res.data.coupon);
-             toast.success('Coupon applied!');
-             setCouponInput('');
-             setIsApplying(false);
-             return;
+            applyCoupon(res.data.coupon);
+            toast.success('Coupon applied!');
+            setCouponInput('');
+            setIsApplying(false);
+            return;
           }
-        } catch(e) {
+        } catch (e) {
           toast.error('Invalid or expired coupon');
           setIsApplying(false);
           return;
@@ -64,7 +65,7 @@ export default function CartDrawer() {
           setIsApplying(false);
           return;
         }
-        
+
         applyCoupon(coupon);
         toast.success('Coupon applied!');
         setCouponInput('');
@@ -201,18 +202,18 @@ export default function CartDrawer() {
                   <span className="text-white/60">Subtotal</span>
                   <span className="font-semibold">₹{subtotal.toLocaleString()}</span>
                 </div>
-                
+
                 {/* Coupon Section */}
                 {!appliedCoupon ? (
                   <div className="flex gap-2">
-                    <input 
-                      type="text" 
-                      placeholder="Enter coupon code" 
+                    <input
+                      type="text"
+                      placeholder="Enter coupon code"
                       value={couponInput}
                       onChange={(e) => setCouponInput(e.target.value)}
                       className="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-neon uppercase"
                     />
-                    <button 
+                    <button
                       onClick={handleApplyCoupon}
                       disabled={isApplying || !couponInput.trim()}
                       className="px-4 py-2 bg-neon/10 text-neon rounded-lg text-sm font-semibold hover:bg-neon/20 transition-colors disabled:opacity-50"
@@ -232,20 +233,19 @@ export default function CartDrawer() {
                     <span className="font-semibold text-neon">-₹{discount.toLocaleString()}</span>
                   </div>
                 )}
-                
+
                 {/* Total */}
                 <div className="flex justify-between items-center pt-2 border-t border-white/10">
                   <span className="text-white font-bold">Total</span>
                   <span className="font-bold text-xl text-neon">₹{finalTotal.toLocaleString()}</span>
                 </div>
-                
+
                 {finalTotal < 999 && (
                   <p className="text-xs text-neon">Add ₹{(999 - finalTotal).toLocaleString()} more for free shipping!</p>
                 )}
 
                 <button
-                  onClick={() => {
-                    const number = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '917975213690';
+                  onClick={async () => {
                     let text = `*New Order from ALONA LABEL*%0A%0A`;
                     items.forEach(item => {
                       text += `• ${item.qty}x ${item.name} `;
@@ -253,19 +253,19 @@ export default function CartDrawer() {
                       if (item.selectedColor) text += `(Color: ${item.selectedColor}) `;
                       text += `- ₹${((item.salePrice || item.price) * item.qty).toLocaleString()}%0A`;
                     });
-                    
+
                     text += `%0A*Subtotal:* ₹${subtotal.toLocaleString()}%0A`;
-                    
+
                     if (appliedCoupon) {
                       text += `*Coupon applied:* ${appliedCoupon.code}%0A`;
                       text += `*Discount:* -₹${discount.toLocaleString()}%0A`;
                     }
-                    
+
                     text += `*Final Total:* ₹${finalTotal.toLocaleString()}%0A%0A`;
                     text += `Please let me know how to proceed with the payment and shipping details.`;
-                    
-                    window.open(`https://wa.me/${number}?text=${text}`, '_blank');
-                    closeCart();
+
+                    const opened = await openWhatsApp({ encodedText: text });
+                    if (opened) closeCart();
                   }}
                   className="block w-full py-4 gradient-neon rounded-none text-center text-black font-bold tracking-widest hover:shadow-[0_0_25px_rgba(200,255,0,0.4)] transition-all"
                 >

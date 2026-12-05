@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { NextSeo } from 'next-seo';
 import { supabase } from '../lib/supabase';
+import { openWhatsApp } from '../lib/whatsapp';
 
 export default function WholesalePage() {
   const [products, setProducts] = useState([]);
@@ -28,8 +29,7 @@ export default function WholesalePage() {
     return matchBrand && matchSearch;
   });
 
-  const handleEnquire = (product) => {
-    const number = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '917975213690';
+  const handleEnquire = async (product) => {
     let text = `*Wholesale Enquiry — ALONA LABEL*%0A%0A`;
     text += `Hi, I am interested in the following wholesale product:%0A%0A`;
     text += `*Brand:* ${product.brand}%0A`;
@@ -44,7 +44,7 @@ export default function WholesalePage() {
     text += `Quantity Required:%0A`;
     text += `Additional Requirements:%0A%0A`;
     text += `Please confirm availability and pricing.`;
-    window.open(`https://wa.me/${number}?text=${text}`, '_blank');
+    await openWhatsApp({ encodedText: text });
   };
 
   return (

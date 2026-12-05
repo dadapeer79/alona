@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 import { NextSeo } from 'next-seo';
 import { supabase } from '../lib/supabase';
+import { openWhatsApp, useWhatsAppSettings } from '../lib/whatsapp';
 
 export default function CustomizationPage() {
+  const { whatsappUrl } = useWhatsAppSettings();
   const [products, setProducts] = useState([]);
   const [pricing, setPricing] = useState([]);
   const [posts, setPosts] = useState([]);
@@ -33,9 +35,8 @@ export default function CustomizationPage() {
   const unitPrice = getPriceForQty(form.quantity);
   const totalPrice = unitPrice ? unitPrice * form.quantity : null;
 
-  const handleWhatsApp = () => {
+  const handleWhatsApp = async () => {
     if (!selectedProduct) { return; }
-    const number = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '917975213690';
     let text = `*New Customization Order — ALONA LABEL*%0A%0A`;
     text += `*Product:* ${selectedProduct.name}%0A`;
     text += `*Quantity:* ${form.quantity} pcs%0A`;
@@ -46,11 +47,10 @@ export default function CustomizationPage() {
     if (totalPrice) text += `*Estimated Total:* ₹${totalPrice.toLocaleString()}%0A`;
     if (form.notes) text += `%0A*Additional Notes:* ${form.notes}%0A`;
     text += `%0AName:%0APhone:%0AAddress:%0A%0APlease confirm my order.`;
-    window.open(`https://wa.me/${number}?text=${text}`, '_blank');
+    await openWhatsApp({ encodedText: text });
   };
 
-  const handleEnquire = (product) => {
-    const number = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '917975213690';
+  const handleEnquire = async (product) => {
     let text = `*Customization Enquiry — ALONA LABEL*%0A%0A`;
     text += `Hi, I am interested in customizing: *${product.name}*%0A%0A`;
     text += `*Please fill in the details:*%0A`;
@@ -60,17 +60,16 @@ export default function CustomizationPage() {
     text += `4. Color of T-Shirt:%0A`;
     text += `5. Custom Text or Design Description:%0A`;
     text += `6. Any other requirements:%0A`;
-    window.open(`https://wa.me/${number}?text=${text}`, '_blank');
+    await openWhatsApp({ encodedText: text });
   };
 
-  const handlePostEnquire = (post) => {
-    const number = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '917975213690';
+  const handlePostEnquire = async (post) => {
     let text = `*Customization Enquiry — ALONA LABEL*%0A%0A`;
     text += `Hi ALONA LABEL,%0A%0AI am interested in this customization:%0A%0A`;
     text += `*Reference:* ${post.title}%0A`;
     if (post.price) text += `*Price:* ₹${post.price}%0A`;
     text += `%0AI would like to know more about customization.`;
-    window.open(`https://wa.me/${number}?text=${text}`, '_blank');
+    await openWhatsApp({ encodedText: text });
   };
 
   return (
@@ -194,10 +193,17 @@ export default function CustomizationPage() {
                 <div className="mt-8 p-4 bg-neon/10 rounded-xl border border-neon/20">
                   <p className="text-sm text-white/80 leading-relaxed text-center">
                     Need a bulk custom order?{' '}
-                    <a href={`https://wa.me/${process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '917975213690'}`}
-                      target="_blank" rel="noreferrer" className="text-neon font-bold hover:underline">
-                      Chat with us on WhatsApp
-                    </a>
+                    {whatsappUrl ? (
+                      <a href={whatsappUrl}
+                        target="_blank" rel="noreferrer" className="text-neon font-bold hover:underline">
+                        Chat with us on WhatsApp
+                      </a>
+                    ) : (
+                      <button type="button" onClick={() => openWhatsApp()}
+                        className="text-neon font-bold hover:underline">
+                        Chat with us on WhatsApp
+                      </button>
+                    )}
                   </p>
                 </div>
               </div>

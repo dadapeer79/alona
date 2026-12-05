@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { supabase } from '../../lib/supabase';
 import { useAuthStore } from '../../lib/store';
+import { useWhatsAppStore, validateAndNormalizeWhatsAppNumber } from '../../lib/whatsapp';
 import { useRouter } from 'next/router';
 import toast from 'react-hot-toast';
 
@@ -17,14 +18,40 @@ export default function AdminProfile() {
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
 
-  // Load settings on first render
-  useState(() => {
-    supabase.from('settings').select('*').eq('id', 'global').single()
-      .then(({ data }) => {
-        if (data) setWhatsapp(data.whatsapp_number || '');
-        setSettingsLoaded(true);
-      });
-  }, []);
+  // Load settings on mount from protected admin API (single source of truth: id = 'global')
+  useEffect(() => {
+    if (user?.role !== 'admin') return;
+    let active = true;
+    const loadSettings = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) {
+          if (active) setSettingsLoaded(true);
+          return;
+        }
+
+        const res = await fetch('/api/admin/settings', {
+          cache: 'no-store',
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+          },
+        });
+        const json = await res.json();
+        if (!active) return;
+        if (res.ok && json?.settings) {
+          setWhatsapp(json.settings.whatsapp_number || '');
+        } else if (res.status !== 404) {
+          toast.error(json?.error || 'Failed to load website settings');
+        }
+      } catch (err) {
+        if (active) toast.error('Failed to load website settings');
+      } finally {
+        if (active) setSettingsLoaded(true);
+      }
+    };
+    loadSettings();
+    return () => { active = false; };
+  }, [user]);
 
   const handlePasswordChange = async (e) => {
     e.preventDefault();
@@ -52,15 +79,44 @@ export default function AdminProfile() {
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
+    const validation = validateAndNormalizeWhatsAppNumber(whatsapp);
+    if (!validation.valid) {
+      toast.error(validation.error);
+      return;
+    }
+
     setSavingSettings(true);
-    const { error } = await supabase.from('settings').upsert({
-      id: 'global',
-      whatsapp_number: whatsapp,
-      updated_at: new Date().toISOString(),
-    });
-    if (error) toast.error('Save failed: ' + error.message);
-    else toast.success('Settings saved!');
-    setSavingSettings(false);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        toast.error('Admin session expired. Please log in again.');
+        return;
+      }
+
+      const res = await fetch('/api/admin/settings', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ whatsapp_number: validation.number }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to save settings');
+        return;
+      }
+
+      const savedNumber = data.settings?.whatsapp_number || validation.number;
+      setWhatsapp(savedNumber);
+      useWhatsAppStore.getState().setWhatsAppNumber(savedNumber);
+      toast.success('Settings saved!');
+    } catch (err) {
+      toast.error('Save failed: ' + (err.message || 'Network error'));
+    } finally {
+      setSavingSettings(false);
+    }
   };
 
   const handleLogout = async () => {
@@ -131,7 +187,9 @@ export default function AdminProfile() {
                 className="input-alona mt-1 font-mono"
                 placeholder="919876543210"
               />
-              <p className="text-white/30 text-xs mt-1">This number is used for all WhatsApp order links.</p>
+              <p className="text-white/30 text-xs mt-1">
+                Country code + digits only, without + or spaces (e.g. 919876543210). Used for all WhatsApp order and enquiry links.
+              </p>
             </div>
             <button type="submit" disabled={savingSettings}
               className="px-8 py-2.5 gradient-neon text-black font-bold rounded-xl disabled:opacity-50 text-sm">

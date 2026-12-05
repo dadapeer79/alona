@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { NextSeo } from 'next-seo';
 import { useCartStore, useWishlistStore, useAuthStore } from '../../lib/store';
 import { supabase } from '../../lib/supabase';
+import { openWhatsApp } from '../../lib/whatsapp';
 import toast from 'react-hot-toast';
 
 const ProductViewer3D = dynamic(() => import('../../components/3d/ProductViewer3D'), { ssr: false });
@@ -145,13 +146,12 @@ export default function ProductPage({ product, relatedProducts }) {
     setValidatingPromo(false);
   };
 
-  const handleBuyNow = () => {
+  const handleBuyNow = async () => {
     if (!selectedSize && product.sizes?.length > 0) {
       toast.error('Please select a size');
       return;
     }
     
-    const number = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '917975213690';
     let text = `*New Order from ALONA LABEL*%0A%0A`;
     text += `• ${quantity}x ${product.name} `;
     if (selectedSize) text += `(Size: ${selectedSize}) `;
@@ -171,7 +171,7 @@ export default function ProductPage({ product, relatedProducts }) {
     text += `*Final Total:* ₹${finalTotal.toLocaleString()}%0A%0A`;
     text += `Please let me know how to proceed with the payment and shipping details.`;
     
-    window.open(`https://wa.me/${number}?text=${text}`, '_blank');
+    await openWhatsApp({ encodedText: text });
   };
 
   const handleSubmitReview = async (e) => {
