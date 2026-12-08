@@ -2,6 +2,7 @@
 // SERVER-ONLY SUPABASE ADMIN & AUTH HELPERS
 // Never import this file in client-side components.
 // ============================================
+import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 
 let cachedAdminClient = null;
@@ -326,6 +327,137 @@ export function sanitizeProductImages(inputList) {
     clean.push(trimmed);
   }
   return clean;
+}
+
+/**
+ * Converts a product name or requested slug into a clean, ASCII URL-safe segment.
+ */
+export function slugifyProductSegment(value, { fallback = 'product', maxLength = 80 } = {}) {
+  const cleaned = String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, maxLength)
+    .replace(/-+$/g, '');
+  return cleaned || fallback;
+}
+
+/**
+ * Resolves an unambiguous, globally unique slug for public.products (`products_slug_key`),
+ * so `/product/[slug]` URLs always map uniquely to one product.
+ * - Across stores: if another store owns `<base>`, disambiguates with `-<storeSlug>` (then `-2`, `-3`...).
+ * - Same store: disambiguates duplicates with `-2`, `-3`, etc.
+ * - Intentional edit (`autoDisambiguate: false`): reports `conflict: true` instead of silently altering slug.
+ */
+export async function resolveUniqueProductSlug({
+  desiredSlug = '',
+  productName = '',
+  storeId = null,
+  excludeProductId = null,
+  autoDisambiguate = true,
+} = {}) {
+  const client = getSupabaseAdmin();
+  const rawSource = typeof desiredSlug === 'string' && desiredSlug.trim() ? desiredSlug.trim() : productName;
+  const baseSlug = slugifyProductSegment(rawSource);
+
+  const { data: existingRows, error } = await client
+    .from('products')
+    .select('id, slug, store_id')
+    .or(`slug.eq.${baseSlug},slug.like.${baseSlug}-%`);
+
+  if (error) {
+    throw new Error(error.message || 'Unable to check existing product slugs.');
+  }
+
+  const otherRows = (existingRows || []).filter((r) => !excludeProductId || r.id !== excludeProductId);
+  const usedSlugs = new Set(otherRows.map((r) => String(r.slug || '').toLowerCase()).filter(Boolean));
+  const exactOwner = otherRows.find((r) => String(r.slug || '').toLowerCase() === baseSlug);
+
+  if (!exactOwner && !usedSlugs.has(baseSlug)) {
+    return { slug: baseSlug, conflict: false, changed: false };
+  }
+
+  if (!autoDisambiguate) {
+    return {
+      slug: baseSlug,
+      conflict: true,
+      existingOwnerStoreId: exactOwner?.store_id || null,
+    };
+  }
+
+  // Try store-namespaced base first if another store holds the base slug
+  let candidateRoot = baseSlug;
+  if (storeId && exactOwner?.store_id && exactOwner.store_id !== storeId) {
+    const { data: storeRow } = await client
+      .from('stores')
+      .select('slug')
+      .eq('id', storeId)
+      .maybeSingle();
+
+    if (storeRow?.slug) {
+      const storePart = slugifyProductSegment(storeRow.slug, { fallback: 'store', maxLength: 32 });
+      const storeScoped = `${baseSlug.slice(0, 72).replace(/-+$/g, '')}-${storePart}`;
+      if (!usedSlugs.has(storeScoped)) {
+        return { slug: storeScoped, conflict: false, changed: true };
+      }
+      candidateRoot = storeScoped;
+    }
+  }
+
+  for (let i = 2; i <= 99; i += 1) {
+    const numbered = `${candidateRoot.slice(0, 76).replace(/-+$/g, '')}-${i}`;
+    if (!usedSlugs.has(numbered)) {
+      return { slug: numbered, conflict: false, changed: true };
+    }
+  }
+
+  const randomSuffix = crypto.randomBytes(3).toString('hex');
+  return {
+    slug: `${baseSlug.slice(0, 70).replace(/-+$/g, '')}-${randomSuffix}`,
+    conflict: false,
+    changed: true,
+  };
+}
+
+/**
+ * Inserts a product row with automatic unique slug resolution and race-safe 23505 retry.
+ */
+export async function insertProductWithUniqueSlug({ payload, desiredSlug = '', storeId = null }) {
+  const client = getSupabaseAdmin();
+  let nextSlugInput = desiredSlug;
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const { slug } = await resolveUniqueProductSlug({
+      desiredSlug: nextSlugInput,
+      productName: payload.name,
+      storeId: storeId || payload.store_id,
+      autoDisambiguate: true,
+    });
+
+    const { data, error } = await client
+      .from('products')
+      .insert({ ...payload, slug })
+      .select('*')
+      .single();
+
+    if (!error && data) {
+      return { data, error: null };
+    }
+
+    const isSlugUniqueViolation =
+      error?.code === '23505' &&
+      (/products_slug_key/i.test(error?.message || '') || /slug/i.test(error?.details || error?.message || ''));
+
+    if (!isSlugUniqueViolation || attempt === 3) {
+      return { data: null, error };
+    }
+
+    nextSlugInput = `${slug.slice(0, 70).replace(/-+$/g, '')}-${crypto.randomBytes(2).toString('hex')}`;
+  }
+
+  return { data: null, error: new Error('Unable to allocate unique product slug.') };
 }
 
 /**

@@ -65,6 +65,7 @@ export function UnifiedProductComposer({
     return {
       name: p.name || '',
       slug: p.slug || '',
+      originalSlug: editingItem?.__type === 'regular' ? (p.slug || '') : '',
       brand: p.brand || (selectedStore?.is_alona_official ? 'ALONA' : selectedStore?.name || ''),
       price: p.price !== undefined ? String(p.price) : '',
       sale_price: p.sale_price ? String(p.sale_price) : '',
@@ -194,10 +195,16 @@ export function UnifiedProductComposer({
         const stockNum = Math.max(parseInt(regForm.stock, 10) || 0, 0);
         const stockStatus = stockNum === 0 ? 'out_of_stock' : (regForm.stock_status || 'in_stock');
 
+        const trimmedSlug = regForm.slug.trim();
+        const isEditing = Boolean(editingItem?.id);
+        const shouldIncludeSlug = isEditing
+          ? Boolean(trimmedSlug && trimmedSlug !== (regForm.originalSlug || ''))
+          : Boolean(trimmedSlug);
+
         const payload = {
           store_id: storeId,
           name: regForm.name.trim(),
-          slug: regForm.slug.trim() || regForm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''),
+          ...(shouldIncludeSlug ? { slug: trimmedSlug } : {}),
           brand: regForm.brand.trim() || selectedStore?.name || 'ALONA',
           price: parseFloat(regForm.price) || 0,
           salePrice: regForm.sale_price ? parseFloat(regForm.sale_price) : null,

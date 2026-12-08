@@ -2,7 +2,7 @@
 // GET / POST /api/admin/products
 // Admin-only full retail catalog view & store-validated creation
 // ============================================
-import { supabaseAdmin, requireAdmin, resolveAdminWriteStoreId, recordAdminAuditLog, sanitizeProductImages } from '../../../../lib/supabaseAdmin';
+import { supabaseAdmin, requireAdmin, resolveAdminWriteStoreId, recordAdminAuditLog, sanitizeProductImages, insertProductWithUniqueSlug } from '../../../../lib/supabaseAdmin';
 
 const VALID_PUB_STATUS = new Set(['draft', 'pending_review', 'published', 'archived']);
 
@@ -79,7 +79,6 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: storeErr || 'Valid store_id is required.' });
     }
 
-    const slug = body.slug?.trim() || `${String(body.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}-${Date.now()}`;
     const price = Number(body.price);
     const salePrice = body.salePrice !== undefined ? Number(body.salePrice) : (body.sale_price ? Number(body.sale_price) : null);
     const pubStatus = VALID_PUB_STATUS.has(body.publication_status) ? body.publication_status : 'published';
@@ -96,7 +95,6 @@ export default async function handler(req, res) {
       store_id: storeId,
       category_id: body.category_id || null,
       name: String(body.name).trim(),
-      slug,
       description: body.description || '',
       short_description: body.shortDescription ?? body.short_description ?? null,
       price,
@@ -136,7 +134,11 @@ export default async function handler(req, res) {
       occasion: body.occasion || [],
     };
 
-    const { data, error } = await supabaseAdmin.from('products').insert(payload).select('*').single();
+    const { data, error } = await insertProductWithUniqueSlug({
+      payload,
+      desiredSlug: body.slug,
+      storeId,
+    });
     if (error) return res.status(400).json({ error: error.message });
 
     await recordAdminAuditLog({

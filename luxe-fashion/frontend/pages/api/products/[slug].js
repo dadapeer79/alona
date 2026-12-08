@@ -1,4 +1,4 @@
-import { supabaseAdmin, requireAdmin, getActiveStores, resolveAdminWriteStoreId, recordAdminAuditLog, sanitizeProductImages, PUBLIC_PRODUCT_COLUMNS } from '../../../lib/supabaseAdmin';
+import { supabaseAdmin, requireAdmin, getActiveStores, resolveAdminWriteStoreId, recordAdminAuditLog, sanitizeProductImages, PUBLIC_PRODUCT_COLUMNS, slugifyProductSegment, resolveUniqueProductSlug } from '../../../lib/supabaseAdmin';
 
 export default async function handler(req, res) {
   const { slug } = req.query;
@@ -60,6 +60,15 @@ export default async function handler(req, res) {
     const auth = await requireAdmin(req, res);
     if (!auth) return;
 
+    const { data: existingProduct, error: existingErr } = await supabaseAdmin
+      .from('products')
+      .select('id, slug, store_id, name')
+      .eq('id', slug)
+      .maybeSingle();
+
+    if (existingErr) return res.status(400).json({ success: false, message: existingErr.message });
+    if (!existingProduct) return res.status(404).json({ success: false, message: 'Product not found.' });
+
     const body = req.body;
     const salePrice = body.salePrice !== undefined ? Number(body.salePrice) : (body.sale_price !== undefined ? Number(body.sale_price) : undefined);
     const price = body.price !== undefined ? Number(body.price) : undefined;
@@ -76,10 +85,37 @@ export default async function handler(req, res) {
       explicitStoreUpdate = { store_id: storeId };
     }
 
+    let explicitSlugUpdate = {};
+    if (body.slug !== undefined) {
+      const rawSlug = String(body.slug ?? '').trim();
+      if (rawSlug) {
+        const normalizedSlug = slugifyProductSegment(rawSlug, { fallback: '' });
+        if (!normalizedSlug) {
+          return res.status(400).json({ success: false, message: 'Product slug must contain letters or numbers.' });
+        }
+        if (normalizedSlug !== existingProduct.slug) {
+          const slugCheck = await resolveUniqueProductSlug({
+            desiredSlug: normalizedSlug,
+            productName: body.name ?? existingProduct.name,
+            storeId: explicitStoreUpdate.store_id ?? existingProduct.store_id,
+            excludeProductId: existingProduct.id,
+            autoDisambiguate: false,
+          });
+          if (slugCheck.conflict) {
+            return res.status(409).json({
+              success: false,
+              message: `Slug "${slugCheck.slug}" is already used by another product. Choose a different slug.`,
+            });
+          }
+          explicitSlugUpdate = { slug: slugCheck.slug };
+        }
+      }
+    }
+
     const payload = {
       ...explicitStoreUpdate,
       ...(body.name !== undefined && { name: body.name }),
-      ...(body.slug !== undefined && { slug: body.slug }),
+      ...explicitSlugUpdate,
       ...(body.description !== undefined && { description: body.description }),
       ...(body.shortDescription !== undefined && { short_description: body.shortDescription }),
       ...(price !== undefined && { price }),
@@ -124,7 +160,15 @@ export default async function handler(req, res) {
     };
 
     const { data, error } = await supabaseAdmin.from('products').update(payload).eq('id', slug).select().single();
-    if (error) return res.status(400).json({ success: false, message: error.message });
+    if (error) {
+      if (error.code === '23505' || String(error.message || '').includes('products_slug_key')) {
+        return res.status(409).json({
+          success: false,
+          message: 'That product slug is already in use by another product. Choose a different slug.',
+        });
+      }
+      return res.status(400).json({ success: false, message: error.message });
+    }
     if (!data) return res.status(404).json({ success: false, message: 'Product not found' });
     await recordAdminAuditLog({
       adminId: auth.user.id,

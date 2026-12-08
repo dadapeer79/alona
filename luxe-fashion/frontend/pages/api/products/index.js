@@ -1,4 +1,4 @@
-import { supabaseAdmin, requireAdmin, getActiveStores, resolveAdminWriteStoreId, PUBLIC_PRODUCT_COLUMNS } from '../../../lib/supabaseAdmin';
+import { supabaseAdmin, requireAdmin, getActiveStores, resolveAdminWriteStoreId, PUBLIC_PRODUCT_COLUMNS, sanitizeProductImages, insertProductWithUniqueSlug } from '../../../lib/supabaseAdmin';
 import { sortProductsByStoreRank } from '../../../lib/marketplaceRanking';
 
 export default async function handler(req, res) {
@@ -114,7 +114,6 @@ export default async function handler(req, res) {
     if (!auth) return;
 
     const body = req.body;
-    const slug = (body.slug || body.name?.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') + '-' + Date.now());
     const salePrice = body.salePrice !== undefined ? Number(body.salePrice) : (body.sale_price ? Number(body.sale_price) : null);
     const price = Number(body.price);
     const isOnSale = body.isOnSale ?? (salePrice && salePrice > 0 && salePrice < price);
@@ -132,13 +131,12 @@ export default async function handler(req, res) {
     const payload = {
       store_id: storeId,
       name: body.name,
-      slug,
       description: body.description,
       short_description: body.shortDescription || body.short_description,
       price,
       sale_price: (salePrice && salePrice > 0) ? salePrice : null,
       cost_price: body.costPrice ? Number(body.costPrice) : null,
-      images: body.images || [],
+      images: sanitizeProductImages(body.images),
       model3d_url: body.model3dUrl || body.model3d_url,
       video_url: body.videoUrl || body.video_url,
       category: body.category,
@@ -163,7 +161,11 @@ export default async function handler(req, res) {
       occasion: body.occasion || [],
     };
 
-    const { data, error } = await supabaseAdmin.from('products').insert(payload).select().single();
+    const { data, error } = await insertProductWithUniqueSlug({
+      payload,
+      desiredSlug: body.slug,
+      storeId,
+    });
     if (error) return res.status(400).json({ success: false, message: error.message });
     return res.status(201).json({ success: true, product: data });
   }

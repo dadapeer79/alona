@@ -28,6 +28,7 @@ const PUBLICATION_STATUSES = [
 const emptyForm = {
   name: '',
   slug: '',
+  originalSlug: '',
   description: '',
   price: '',
   sale_price: '',
@@ -164,9 +165,14 @@ export default function AdminProducts() {
         ? colorsInput.split(',').map((c) => c.trim()).filter(Boolean)
         : (form.colors || []);
 
+      const trimmedSlug = form.slug.trim();
+      const shouldIncludeSlug = editingId
+        ? Boolean(trimmedSlug && trimmedSlug !== (form.originalSlug || ''))
+        : Boolean(trimmedSlug);
+
       const payload = {
         name: form.name.trim(),
-        slug: form.slug.trim() || form.name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''),
+        ...(shouldIncludeSlug ? { slug: trimmedSlug } : {}),
         description: form.description,
         price: parseFloat(form.price) || 0,
         salePrice: form.sale_price ? parseFloat(form.sale_price) : null,
@@ -208,6 +214,7 @@ export default function AdminProducts() {
     const rawColors = Array.isArray(p.colors) ? p.colors.map((c) => (typeof c === 'string' ? c : c.name)).filter(Boolean) : [];
     setForm({
       ...p,
+      originalSlug: p.slug || '',
       brand: p.brand || 'ALONA',
       store_id: p.store_id || '',
       publication_status: p.publication_status || 'published',
