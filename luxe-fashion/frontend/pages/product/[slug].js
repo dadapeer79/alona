@@ -20,12 +20,13 @@ function StarRating({ rating, setRating, editable = false }) {
     <div className="flex gap-1">
       {[1, 2, 3, 4, 5].map(i => (
         <button
+          type="button"
           key={i}
           onClick={() => editable && setRating(i)}
           className={`transition-transform ${editable ? 'hover:scale-110 cursor-pointer' : 'cursor-default'}`}
         >
           <svg className={`w-5 h-5 ${i <= rating ? 'fill-neon stroke-neon' : 'fill-transparent stroke-white/30'}`} viewBox="0 0 24 24">
-            <path strokeWidth={1.5} d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>
+            <path strokeWidth={1.5} d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
           </svg>
         </button>
       ))}
@@ -45,6 +46,8 @@ export default function ProductPage({ product, relatedProducts }) {
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState('details'); // 'details' | '3d' | 'reviews'
   const [reviews, setReviews] = useState([]);
+  const [myReview, setMyReview] = useState(null);
+  const [editingMyReview, setEditingMyReview] = useState(false);
   const [reviewForm, setReviewForm] = useState({ rating: 5, title: '', comment: '', authorName: '' });
   const [submitingReview, setSubmitingReview] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
@@ -79,8 +82,10 @@ export default function ProductPage({ product, relatedProducts }) {
     try {
       const res = await reviewAPI.getByProduct(productId);
       setReviews(res.data?.reviews || []);
+      setMyReview(res.data?.myReview || null);
     } catch {
       setReviews([]);
+      setMyReview(null);
     }
   };
 
@@ -88,8 +93,21 @@ export default function ProductPage({ product, relatedProducts }) {
     setSelectedImage(0);
     setSelectedSize('');
     setSelectedColor('');
+    setEditingMyReview(false);
     fetchReviews();
-  }, [productId]);
+  }, [productId, user?.id]);
+
+  useEffect(() => {
+    if (!router.isReady) return;
+    if (router.query.tab === 'reviews') {
+      setActiveTab('reviews');
+      if (typeof document !== 'undefined') {
+        setTimeout(() => {
+          document.getElementById('product-reviews')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 100);
+      }
+    }
+  }, [router.isReady, router.query.tab]);
 
   if (!product) return (
     <div className="min-h-screen flex items-center justify-center flex-col gap-4">
@@ -167,28 +185,85 @@ export default function ProductPage({ product, relatedProducts }) {
     setProductEnquiryOpen(true);
   };
 
+  const reviewReturnPath = `/product/${encodeURIComponent(product.slug || productId)}?tab=reviews`;
+
+  const handleWriteReviewClick = () => {
+    if (!user) {
+      router.push(`/login?redirect=${encodeURIComponent(reviewReturnPath)}`);
+      return;
+    }
+    setActiveTab('reviews');
+    if (myReview) {
+      setReviewForm({
+        rating: Number(myReview.rating) || 5,
+        title: myReview.title || '',
+        comment: myReview.comment || '',
+        authorName: '',
+      });
+      setEditingMyReview(true);
+    }
+    if (typeof document !== 'undefined') {
+      setTimeout(() => {
+        document.getElementById('product-reviews')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  };
+
+  const startEditingReview = (existing) => {
+    if (!existing) return;
+    setReviewForm({
+      rating: Number(existing.rating) || 5,
+      title: existing.title || '',
+      comment: existing.comment || '',
+      authorName: '',
+    });
+    setEditingMyReview(true);
+  };
+
   const handleSubmitReview = async (e) => {
     e.preventDefault();
     if (!user) {
-      toast.error('Please sign in to submit a verified review');
-      router.push(`/login?redirect=/product/${encodeURIComponent(product.slug || productId)}`);
+      toast.error('Please sign in to write a review');
+      router.push(`/login?redirect=${encodeURIComponent(reviewReturnPath)}`);
       return;
     }
 
     setSubmitingReview(true);
     try {
-      const res = await reviewAPI.create({
+      const payload = {
         productId,
         rating: Number(reviewForm.rating) || 5,
-        title: reviewForm.title?.trim() || 'Review',
+        title: reviewForm.title?.trim() || '',
         comment: reviewForm.comment?.trim() || '',
-      });
+      };
 
+      const res = myReview
+        ? await reviewAPI.update({ id: myReview.id, ...payload })
+        : await reviewAPI.create(payload);
+
+      if (res.data?.review) {
+        setMyReview(res.data.review);
+      }
+      setEditingMyReview(false);
       setReviewForm({ rating: 5, title: '', comment: '', authorName: '' });
-      toast.success(res.data?.message || 'Thank you! Your review has been submitted for admin approval.');
+      toast.success(
+        res.data?.message ||
+        (myReview ? 'Your review has been updated for admin approval.' : 'Thank you! Your review has been submitted for admin approval.')
+      );
       fetchReviews();
     } catch (err) {
-      toast.error(err.response?.data?.error || err.message || 'Failed to submit review');
+      const status = err.response?.status;
+      if (status === 401) {
+        toast.error('Please sign in to submit your review');
+        router.push(`/login?redirect=${encodeURIComponent(reviewReturnPath)}`);
+      } else if (status === 409 && err.response?.data?.existingReview) {
+        const existing = err.response.data.existingReview;
+        setMyReview(existing);
+        startEditingReview(existing);
+        toast('You already reviewed this product — loaded your existing review to edit.');
+      } else {
+        toast.error(err.response?.data?.error || err.message || 'Failed to submit review');
+      }
     }
     setSubmitingReview(false);
   };
@@ -333,9 +408,8 @@ export default function ProductPage({ product, relatedProducts }) {
                           onClick={() => setSelectedImage(i)}
                           aria-label={`View photo ${i + 1} of ${images.length}`}
                           aria-pressed={i === safeSelectedIndex}
-                          className={`relative w-20 h-24 rounded-xl overflow-hidden flex-shrink-0 transition-all ${
-                            i === safeSelectedIndex ? 'ring-2 ring-neon' : 'ring-1 ring-white/10 opacity-60 hover:opacity-100'
-                          }`}
+                          className={`relative w-20 h-24 rounded-xl overflow-hidden flex-shrink-0 transition-all ${i === safeSelectedIndex ? 'ring-2 ring-neon' : 'ring-1 ring-white/10 opacity-60 hover:opacity-100'
+                            }`}
                         >
                           <Image src={img} alt={`${product.name} view ${i + 1}`} fill className="object-cover" sizes="80px" />
                         </button>
@@ -354,11 +428,10 @@ export default function ProductPage({ product, relatedProducts }) {
                 {product.store && (
                   <Link
                     href={`/stores/${product.store.slug}`}
-                    className={`inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full border transition-colors ${
-                      product.store.is_alona_official
-                        ? 'bg-neon/15 border-neon/40 text-neon hover:bg-neon/25 font-semibold'
-                        : 'bg-white/5 border-white/15 text-white/80 hover:border-neon/40 hover:text-neon'
-                    }`}
+                    className={`inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full border transition-colors ${product.store.is_alona_official
+                      ? 'bg-neon/15 border-neon/40 text-neon hover:bg-neon/25 font-semibold'
+                      : 'bg-white/5 border-white/15 text-white/80 hover:border-neon/40 hover:text-neon'
+                      }`}
                   >
                     <span>{product.store.is_alona_official ? '★' : '✓'}</span>
                     <span>Sold by {product.store.name}</span>
@@ -370,9 +443,16 @@ export default function ProductPage({ product, relatedProducts }) {
               <h1 className="font-heading text-4xl font-bold leading-tight">{product.name}</h1>
 
               {/* Rating */}
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <StarRating rating={Math.round(averageRating || 0)} />
                 <span className="text-white/50 text-sm">({reviewCount} reviews)</span>
+                <button
+                  type="button"
+                  onClick={handleWriteReviewClick}
+                  className="text-xs text-neon hover:underline font-medium"
+                >
+                  {myReview ? 'Edit Your Review' : 'Write a Review'}
+                </button>
                 {product.soldCount > 10 && (
                   <span className="text-xs text-white/30">{product.soldCount}+ sold</span>
                 )}
@@ -403,9 +483,8 @@ export default function ProductPage({ product, relatedProducts }) {
                         key={c}
                         onClick={() => setSelectedColor(c)}
                         title={c}
-                        className={`px-4 py-2 rounded-xl text-sm transition-all border ${
-                          selectedColor === c ? 'border-neon text-neon bg-neon/10' : 'border-white/20 hover:border-white/50 text-white/70'
-                        }`}
+                        className={`px-4 py-2 rounded-xl text-sm transition-all border ${selectedColor === c ? 'border-neon text-neon bg-neon/10' : 'border-white/20 hover:border-white/50 text-white/70'
+                          }`}
                       >
                         {c}
                       </button>
@@ -428,11 +507,10 @@ export default function ProductPage({ product, relatedProducts }) {
                       <button
                         key={s}
                         onClick={() => setSelectedSize(s)}
-                        className={`min-w-[3rem] h-12 px-4 rounded-xl text-sm font-medium transition-all ${
-                          selectedSize === s
-                            ? 'gradient-neon text-black font-bold border border-transparent'
-                            : 'border border-white/20 text-white/70 hover:border-white/50 hover:text-white'
-                        }`}
+                        className={`min-w-[3rem] h-12 px-4 rounded-xl text-sm font-medium transition-all ${selectedSize === s
+                          ? 'gradient-neon text-black font-bold border border-transparent'
+                          : 'border border-white/20 text-white/70 hover:border-white/50 hover:text-white'
+                          }`}
                       >
                         {s}
                       </button>
@@ -469,12 +547,11 @@ export default function ProductPage({ product, relatedProducts }) {
                 )}
                 <button
                   onClick={() => toggleWishlist(product)}
-                  className={`w-14 h-14 rounded-xl border transition-all flex items-center justify-center ${
-                    isWishlisted(productId) ? 'bg-red-500/20 border-red-500/30 text-red-400' : 'border-white/20 text-white/40 hover:border-red-400/30 hover:text-red-400'
-                  }`}
+                  className={`w-14 h-14 rounded-xl border transition-all flex items-center justify-center ${isWishlisted(productId) ? 'bg-red-500/20 border-red-500/30 text-red-400' : 'border-white/20 text-white/40 hover:border-red-400/30 hover:text-red-400'
+                    }`}
                 >
                   <svg className={`w-6 h-6 ${isWishlisted(productId) ? 'fill-current' : 'fill-none stroke-current'}`} viewBox="0 0 24 24">
-                    <path strokeWidth={1.5} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
+                    <path strokeWidth={1.5} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
                   </svg>
                 </button>
               </div>
@@ -485,7 +562,7 @@ export default function ProductPage({ product, relatedProducts }) {
                     <span className="text-white/60">Subtotal:</span>
                     <span className="font-bold text-white">₹{(price * quantity).toLocaleString()}</span>
                   </div>
-                  
+
                   {buyNowDiscount.isValid && (
                     <div className="flex justify-between items-center text-sm text-neon p-2 bg-neon/5 border border-neon/20 rounded-lg">
                       <span>Promo: {buyNowDiscount.code}</span>
@@ -494,14 +571,14 @@ export default function ProductPage({ product, relatedProducts }) {
                   )}
 
                   <div className="flex gap-2">
-                    <input 
-                      type="text" 
-                      placeholder="Promo Code (Optional)" 
+                    <input
+                      type="text"
+                      placeholder="Promo Code (Optional)"
                       value={buyNowPromo}
                       onChange={(e) => setBuyNowPromo(e.target.value)}
                       className="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-neon uppercase"
                     />
-                    <button 
+                    <button
                       onClick={handleApplyPromo}
                       disabled={validatingPromo || !buyNowPromo.trim()}
                       className="px-4 py-2 bg-neon/10 text-neon rounded-lg text-sm font-semibold hover:bg-neon/20 transition-colors disabled:opacity-50"
@@ -509,12 +586,12 @@ export default function ProductPage({ product, relatedProducts }) {
                       {validatingPromo ? '...' : 'Apply'}
                     </button>
                   </div>
-                  
+
                   <button
                     onClick={handleBuyNow}
                     className="w-full py-4 gradient-neon rounded-xl text-black font-bold tracking-wide hover:shadow-[0_0_25px_rgba(200,255,0,0.4)] transition-all flex items-center justify-center gap-2"
                   >
-                    Buy Now 
+                    Buy Now
                     {buyNowDiscount.isValid && `• ₹${((price * quantity) - buyNowDiscount.amount).toLocaleString()}`}
                   </button>
 
@@ -552,15 +629,14 @@ export default function ProductPage({ product, relatedProducts }) {
               </div>
 
               {/* Tabs: Details / Reviews */}
-              <div>
+              <div id="product-reviews">
                 <div className="flex gap-6 border-b border-white/10 mb-6">
                   {['details', 'reviews'].map(tab => (
                     <button
                       key={tab}
                       onClick={() => setActiveTab(tab)}
-                      className={`pb-3 text-sm capitalize tracking-wide transition-colors ${
-                        activeTab === tab ? 'text-neon border-b-2 border-neon -mb-px' : 'text-white/40 hover:text-white'
-                      }`}
+                      className={`pb-3 text-sm capitalize tracking-wide transition-colors ${activeTab === tab ? 'text-neon border-b-2 border-neon -mb-px' : 'text-white/40 hover:text-white'
+                        }`}
                     >
                       {tab} {tab === 'reviews' && `(${reviewCount})`}
                     </button>
@@ -590,74 +666,126 @@ export default function ProductPage({ product, relatedProducts }) {
 
                 {activeTab === 'reviews' && (
                   <div className="space-y-6">
-                    {/* Write review (verified authenticated purchasers; moderated by admin) */}
-                    {user ? (
+                    {/* Write or edit review (any signed-in customer; moderated by admin) */}
+                    {!user ? (
+                      <div className="glass rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <h4 className="font-medium text-white text-sm">Customer Reviews</h4>
+                          <p className="text-xs text-white/50 mt-0.5">Sign in with your account to share a review for this product.</p>
+                        </div>
+                        <Link
+                          href={`/login?redirect=${encodeURIComponent(reviewReturnPath)}`}
+                          className="px-5 py-2.5 gradient-neon text-black font-bold text-xs uppercase tracking-widest rounded-lg text-center"
+                        >
+                          Write a Review
+                        </Link>
+                      </div>
+                    ) : myReview && !editingMyReview ? (
+                      <div className="glass rounded-xl p-5 border border-neon/25 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <h4 className="font-medium text-white text-sm">Your Review</h4>
+                            <span
+                              className={`text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider border ${myReview.is_approved
+                                ? 'bg-green-500/15 text-green-400 border-green-500/30'
+                                : 'bg-yellow-500/15 text-yellow-300 border-yellow-500/30'
+                                }`}
+                            >
+                              {myReview.is_approved ? 'Published' : 'Pending Approval'}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className="text-xs text-white/35">
+                              {new Date(myReview.updated_at || myReview.created_at).toLocaleDateString()}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => startEditingReview(myReview)}
+                              className="px-3 py-1.5 rounded-lg border border-neon/40 text-neon hover:bg-neon/10 text-xs font-semibold transition-colors"
+                            >
+                              Edit Review
+                            </button>
+                          </div>
+                        </div>
+                        <StarRating rating={myReview.rating} />
+                        <div>
+                          <h5 className="font-medium text-sm text-white mb-1">{myReview.title}</h5>
+                          <p className="text-white/65 text-sm">{myReview.comment}</p>
+                        </div>
+                      </div>
+                    ) : (
                       <form onSubmit={handleSubmitReview} className="glass rounded-xl p-5 space-y-4">
-                        <h4 className="font-medium text-white">Write a Review</h4>
-                        <StarRating rating={reviewForm.rating} setRating={r => setReviewForm(f => ({...f, rating: r}))} editable />
+                        <div className="flex items-center justify-between gap-2">
+                          <h4 className="font-medium text-white">
+                            {myReview ? 'Edit Your Review' : 'Write a Review'}
+                          </h4>
+                          {myReview && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingMyReview(false)}
+                              className="text-xs text-white/50 hover:text-white"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                        <StarRating rating={reviewForm.rating} setRating={r => setReviewForm(f => ({ ...f, rating: r }))} editable />
 
                         <input
                           type="text"
                           placeholder="Review title (e.g. Great quality & fit!)"
                           value={reviewForm.title}
-                          onChange={e => setReviewForm(f => ({...f, title: e.target.value}))}
+                          onChange={e => setReviewForm(f => ({ ...f, title: e.target.value }))}
                           className="input-alona"
                           required
                         />
                         <textarea
                           placeholder="Share your experience with this product..."
                           value={reviewForm.comment}
-                          onChange={e => setReviewForm(f => ({...f, comment: e.target.value}))}
+                          onChange={e => setReviewForm(f => ({ ...f, comment: e.target.value }))}
                           className="input-alona resize-none"
                           rows={3}
                           required
                         />
                         <button type="submit" disabled={submitingReview} className="w-full py-3 gradient-neon rounded-lg text-black font-bold disabled:opacity-50 transition-all hover:shadow-[0_0_20px_rgba(200,255,0,0.3)]">
-                          {submitingReview ? 'Submitting...' : 'Submit Review for Approval'}
+                          {submitingReview
+                            ? (myReview ? 'Saving Changes...' : 'Submitting...')
+                            : (myReview ? 'Update Review' : 'Submit Review')}
                         </button>
                       </form>
-                    ) : (
-                      <div className="glass rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div>
-                          <h4 className="font-medium text-white text-sm">Verified Customer Reviews</h4>
-                          <p className="text-xs text-white/50 mt-0.5">Sign in with your account to review delivered purchases.</p>
-                        </div>
-                        <Link
-                          href={`/login?redirect=/product/${encodeURIComponent(product.slug || productId)}`}
-                          className="px-5 py-2.5 gradient-neon text-black font-bold text-xs uppercase tracking-widest rounded-lg text-center"
-                        >
-                          Sign In to Review
-                        </Link>
-                      </div>
                     )}
 
                     {/* Review list */}
-                    {reviews.length === 0 ? (
-                      <p className="text-white/30 text-sm text-center py-4">No reviews yet. Be the first!</p>
+                    {reviews.filter((r) => !myReview || r.id !== myReview.id).length === 0 ? (
+                      !myReview && <p className="text-white/30 text-sm text-center py-4">No reviews yet. Be the first!</p>
                     ) : (
-                      reviews.map(review => (
-                        <div key={review.id} className="glass rounded-xl p-5">
-                          <div className="flex items-start gap-3 mb-3">
-                            {review.user_avatar ? (
-                              <img src={review.user_avatar} alt={review.user_name || 'Reviewer'} className="w-9 h-9 rounded-full object-cover" />
-                            ) : (
-                              <div className="w-9 h-9 rounded-full bg-neon/15 border border-neon/30 text-neon font-bold text-xs flex items-center justify-center flex-shrink-0">
-                                {(review.user_name || 'A')[0].toUpperCase()}
+                      reviews
+                        .filter((r) => !myReview || r.id !== myReview.id)
+                        .map(review => (
+                          <div key={review.id} className="glass rounded-xl p-5">
+                            <div className="flex items-start gap-3 mb-3">
+                              {review.user_avatar ? (
+                                <img src={review.user_avatar} alt={review.user_name || 'Reviewer'} className="w-9 h-9 rounded-full object-cover" />
+                              ) : (
+                                <div className="w-9 h-9 rounded-full bg-neon/15 border border-neon/30 text-neon font-bold text-xs flex items-center justify-center flex-shrink-0">
+                                  {(review.user_name || 'A')[0].toUpperCase()}
+                                </div>
+                              )}
+                              <div className="flex-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-medium text-sm">{review.user_name}</span>
+                                  {review.is_verified_purchase && (
+                                    <span className="text-[10px] text-green-400 border border-green-400/20 px-1.5 py-0.5 rounded-full">✓ Verified Purchase</span>
+                                  )}
+                                </div>
+                                <StarRating rating={review.rating} />
                               </div>
-                            )}
-                            <div className="flex-1">
-                              <div className="flex items-center gap-2">
-                                <span className="font-medium text-sm">{review.user_name}</span>
-                                <span className="text-[10px] text-green-400 border border-green-400/20 px-1.5 py-0.5 rounded-full">✓ Verified</span>
-                              </div>
-                              <StarRating rating={review.rating} />
+                              <span className="text-xs text-white/30">{new Date(review.created_at).toLocaleDateString()}</span>
                             </div>
-                            <span className="text-xs text-white/30">{new Date(review.created_at).toLocaleDateString()}</span>
+                            <h4 className="font-medium text-sm mb-1">{review.title}</h4>
+                            <p className="text-white/60 text-sm">{review.comment}</p>
                           </div>
-                          <h4 className="font-medium text-sm mb-1">{review.title}</h4>
-                          <p className="text-white/60 text-sm">{review.comment}</p>
-                        </div>
-                      ))
+                        ))
                     )}
                   </div>
                 )}

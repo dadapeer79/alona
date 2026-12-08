@@ -21,6 +21,25 @@ async function recalculateProductRating(productId) {
     .eq('id', productId);
 }
 
+async function hasDeliveredPurchase(userId, productId) {
+  if (!userId || !productId) return false;
+  try {
+    const { data: orders, error } = await supabaseAdmin
+      .from('orders')
+      .select('id, items')
+      .eq('user_id', userId)
+      .eq('order_status', 'delivered');
+
+    if (error || !Array.isArray(orders)) return false;
+    return orders.some((order) => {
+      const items = Array.isArray(order.items) ? order.items : [];
+      return items.some((item) => item.productId === productId || item.product_id === productId);
+    });
+  } catch {
+    return false;
+  }
+}
+
 export default async function handler(req, res) {
   if (req.method === 'GET') {
     const auth = await requireAdmin(req, res);
@@ -91,29 +110,29 @@ export default async function handler(req, res) {
       return res.status(404).json({ error: 'Product not found' });
     }
 
-    // Verify purchase: check if user has a delivered order containing this product
-    const { data: orders, error: orderErr } = await supabaseAdmin
-      .from('orders')
-      .select('id, items')
+    // Check if authenticated user already reviewed this product (one review per user per product)
+    const { data: existingReview, error: existingErr } = await supabaseAdmin
+      .from('reviews')
+      .select('id, product_id, user_name, rating, title, comment, images, is_verified_purchase, is_approved, created_at, updated_at')
+      .eq('product_id', productId)
       .eq('user_id', user.id)
-      .eq('order_status', 'delivered');
+      .maybeSingle();
 
-    if (orderErr) return res.status(500).json({ error: orderErr.message });
-
-    const hasPurchased = (orders || []).some((order) => {
-      const items = Array.isArray(order.items) ? order.items : [];
-      return items.some((item) => item.productId === productId || item.product_id === productId);
-    });
-
-    if (!hasPurchased) {
-      return res.status(403).json({ error: 'You can only review products you have purchased and received.' });
+    if (existingErr) return res.status(500).json({ error: existingErr.message });
+    if (existingReview) {
+      return res.status(409).json({
+        error: 'You have already reviewed this product. Please edit your existing review instead.',
+        existingReview,
+      });
     }
+
+    const verifiedPurchase = await hasDeliveredPurchase(user.id, productId);
 
     const safeImages = Array.isArray(images)
       ? images.filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u)).slice(0, 5)
       : [];
 
-    const reviewerName = profile?.name || user.user_metadata?.name || user.email?.split('@')[0] || 'Verified Buyer';
+    const reviewerName = profile?.name || user.user_metadata?.name || user.email?.split('@')[0] || 'Customer';
 
     // Always force is_approved: false so admin controls review approval
     const { data: review, error: insertErr } = await supabaseAdmin
@@ -126,15 +145,15 @@ export default async function handler(req, res) {
         title: cleanTitle,
         comment: cleanComment,
         images: safeImages,
-        is_verified_purchase: true,
+        is_verified_purchase: verifiedPurchase,
         is_approved: false,
       })
-      .select('id, product_id, user_name, rating, title, comment, images, is_verified_purchase, is_approved, created_at')
+      .select('id, product_id, user_name, rating, title, comment, images, is_verified_purchase, is_approved, created_at, updated_at')
       .single();
 
     if (insertErr) {
       if (insertErr.code === '23505') {
-        return res.status(400).json({ error: 'You have already reviewed this product.' });
+        return res.status(409).json({ error: 'You have already reviewed this product. Please edit your existing review instead.' });
       }
       return res.status(500).json({ error: insertErr.message });
     }
@@ -145,6 +164,97 @@ export default async function handler(req, res) {
       success: true,
       message: 'Thank you! Your review has been submitted for admin approval.',
       review,
+    });
+  }
+
+  if (req.method === 'PUT') {
+    const auth = await requireAuth(req, res);
+    if (!auth) return;
+    const { user, profile } = auth;
+
+    const { id, productId, rating, title, comment, images } = req.body || {};
+    if (id !== undefined && !UUID_RE.test(String(id))) {
+      return res.status(400).json({ error: 'Valid review id is required' });
+    }
+    if (productId !== undefined && !UUID_RE.test(String(productId))) {
+      return res.status(400).json({ error: 'Valid productId is required' });
+    }
+    if (!id && !productId) {
+      return res.status(400).json({ error: 'Review id or productId is required' });
+    }
+
+    const numericRating = Number(rating);
+    if (!Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5) {
+      return res.status(400).json({ error: 'Rating must be an integer between 1 and 5' });
+    }
+
+    const cleanTitle = typeof title === 'string' ? title.trim() : '';
+    const cleanComment = typeof comment === 'string' ? comment.trim() : '';
+    if (!cleanTitle || !cleanComment) {
+      return res.status(400).json({ error: 'Review title and comment are required' });
+    }
+
+    let existing = null;
+    if (id) {
+      const { data: byId, error: byIdErr } = await supabaseAdmin
+        .from('reviews')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (byIdErr) return res.status(500).json({ error: byIdErr.message });
+      if (!byId) return res.status(404).json({ error: 'Review not found' });
+      if (byId.user_id !== user.id) {
+        return res.status(403).json({ error: 'You can only edit your own review.' });
+      }
+      if (productId && byId.product_id !== productId) {
+        return res.status(400).json({ error: 'Review does not belong to this product.' });
+      }
+      existing = byId;
+    } else {
+      const { data: byProduct, error: byProdErr } = await supabaseAdmin
+        .from('reviews')
+        .select('*')
+        .eq('product_id', productId)
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      if (byProdErr) return res.status(500).json({ error: byProdErr.message });
+      if (!byProduct) return res.status(404).json({ error: 'Review not found for this product.' });
+      existing = byProduct;
+    }
+
+    const verifiedPurchase = await hasDeliveredPurchase(user.id, existing.product_id);
+    const safeImages = Array.isArray(images)
+      ? images.filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u)).slice(0, 5)
+      : (existing.images || []);
+    const reviewerName = profile?.name || user.user_metadata?.name || user.email?.split('@')[0] || existing.user_name || 'Customer';
+
+    const { data: updated, error: updateErr } = await supabaseAdmin
+      .from('reviews')
+      .update({
+        user_name: reviewerName,
+        rating: numericRating,
+        title: cleanTitle,
+        comment: cleanComment,
+        images: safeImages,
+        is_verified_purchase: verifiedPurchase,
+        is_approved: false,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', existing.id)
+      .eq('user_id', user.id)
+      .select('id, product_id, user_name, rating, title, comment, images, is_verified_purchase, is_approved, created_at, updated_at')
+      .single();
+
+    if (updateErr) return res.status(500).json({ error: updateErr.message });
+
+    await recalculateProductRating(existing.product_id);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Your review has been updated and submitted for admin approval.',
+      review: updated,
     });
   }
 

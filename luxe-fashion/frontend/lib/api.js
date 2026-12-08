@@ -113,6 +113,7 @@ export const adminAPI = {
 export const reviewAPI = {
   getByProduct: (productId) => api.get(`/reviews/product/${productId}`),
   create: (data) => api.post('/reviews', data),
+  update: (data) => api.put('/reviews', data),
   getAllAdmin: () => api.get('/reviews'),
   moderate: (id, is_approved) => api.patch('/reviews', { id, is_approved }),
   delete: (id) => api.delete('/reviews', { params: { id } }),
