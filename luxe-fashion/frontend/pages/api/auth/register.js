@@ -58,10 +58,10 @@ export default async function handler(req, res) {
 
   const userId = authData.user.id;
 
-  // Create profile in profiles table
+  // Create or sync profile (compatible with auth.users on_auth_user_created trigger)
   const { data: profile, error: profileError } = await supabaseAdmin
     .from('profiles')
-    .insert({
+    .upsert({
       id: userId,
       email,
       name: name.trim(),
@@ -69,7 +69,7 @@ export default async function handler(req, res) {
       role: 'customer',
       login_method: 'email',
       email_verified: true,
-    })
+    }, { onConflict: 'id' })
     .select()
     .single();
 
@@ -92,6 +92,7 @@ export default async function handler(req, res) {
   return res.status(201).json({
     success: true,
     token: sessionData.session.access_token,
+    refresh_token: sessionData.session.refresh_token,
     user: { ...profile, email },
   });
 }

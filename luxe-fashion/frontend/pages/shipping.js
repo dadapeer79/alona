@@ -101,12 +101,12 @@ export default function ShippingPage() {
 
           {/* Tracking */}
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }} className="glass rounded-2xl p-6 md:p-8 mb-10">
-            <h2 className="text-xs tracking-widest uppercase text-neon mb-4">Track Your Order</h2>
+            <h2 className="text-xs tracking-widest uppercase text-neon mb-4">Order Updates via WhatsApp</h2>
             <p className="text-white/50 text-sm leading-relaxed mb-4">
-              Once your order is dispatched, you'll receive a tracking link via email. You can also track your order anytime from your account.
+              Orders are placed and confirmed directly with our team on WhatsApp. Once dispatched, our team shares live tracking details directly in your WhatsApp chat.
             </p>
-            <Link href="/orders" className="inline-block px-6 py-2.5 glass rounded-full text-white/70 hover:text-white text-sm transition-colors border border-white/10 hover:border-neon/30">
-              View My Orders →
+            <Link href="/contact" className="inline-block px-6 py-2.5 glass rounded-full text-white/70 hover:text-white text-sm transition-colors border border-white/10 hover:border-neon/30">
+              Need Help? Contact Support →
             </Link>
           </motion.div>
 

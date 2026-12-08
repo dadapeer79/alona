@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { supabase } from '../../lib/supabase';
+import { uploadAdminMediaFile } from '../../lib/mediaUpload';
 import { useAuthStore } from '../../lib/store';
 import toast from 'react-hot-toast';
 
@@ -30,12 +31,13 @@ export default function AdminBanners() {
 
   const handleImageUpload = async () => {
     if (!imageFile) return null;
-    const ext = imageFile.name.split('.').pop();
-    const filename = `banners/${Date.now()}.${ext}`;
-    const { data, error } = await supabase.storage.from('media').upload(filename, imageFile, { upsert: true });
-    if (error) { toast.error('Image upload failed: ' + error.message); return null; }
-    const { data: urlData } = supabase.storage.from('media').getPublicUrl(data.path);
-    return urlData.publicUrl;
+    try {
+      const { publicUrl } = await uploadAdminMediaFile(imageFile, 'banners');
+      return publicUrl;
+    } catch (err) {
+      toast.error(err.message || 'Image upload failed');
+      return null;
+    }
   };
 
   const handleSave = async (e) => {

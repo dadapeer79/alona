@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import { motion, AnimatePresence } from 'framer-motion';
 import AdminLayout from '../../components/admin/AdminLayout';
+import StoreSelectField, { useAdminStores } from '../../components/admin/StoreSelectField';
 import { couponAPI } from '../../lib/api';
 import toast from 'react-hot-toast';
 
@@ -19,10 +20,12 @@ const EMPTY_FORM = {
   perUserLimit: 1,
   validFrom: '',
   validUntil: '',
+  store_id: '',
   isActive: true,
 };
 
 export default function AdminCoupons() {
+  const { stores, storeMap } = useAdminStores();
   const router = useRouter();
   const [coupons, setCoupons] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -53,20 +56,25 @@ export default function AdminCoupons() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.code || !form.discountValue || !form.validFrom || !form.validUntil) {
-      toast.error('Fill in all required fields');
+    if (!form.code || !form.discountValue || !form.validFrom || !form.validUntil || !form.store_id) {
+      toast.error('Fill in all required fields including Store Assignment');
       return;
     }
     setSaving(true);
     try {
       await couponAPI.create({
-        ...form,
         code: form.code.toUpperCase(),
-        discountValue: Number(form.discountValue),
-        minOrderAmount: Number(form.minOrderAmount) || 0,
-        maxDiscount: form.maxDiscount ? Number(form.maxDiscount) : undefined,
-        usageLimit: form.usageLimit ? Number(form.usageLimit) : undefined,
-        perUserLimit: Number(form.perUserLimit) || 1,
+        description: form.description,
+        discount_type: form.discountType,
+        discount_value: Number(form.discountValue),
+        min_order_amount: Number(form.minOrderAmount) || 0,
+        max_discount: form.maxDiscount ? Number(form.maxDiscount) : undefined,
+        usage_limit: form.usageLimit ? Number(form.usageLimit) : undefined,
+        per_user_limit: Number(form.perUserLimit) || 1,
+        valid_from: form.validFrom,
+        valid_until: form.validUntil,
+        is_active: form.isActive,
+        store_id: form.store_id,
       });
       toast.success('Coupon created!');
       setForm(EMPTY_FORM);
@@ -83,7 +91,7 @@ export default function AdminCoupons() {
     if (!confirm(`Delete coupon "${code}"?`)) return;
     try {
       await couponAPI.delete(id);
-      setCoupons(prev => prev.filter(c => c._id !== id));
+      setCoupons(prev => prev.filter(c => (c.id || c._id) !== id));
       toast.success('Coupon deleted');
     } catch {
       toast.error('Failed to delete');
@@ -177,6 +185,12 @@ export default function AdminCoupons() {
                   <input type="date" name="validUntil" value={form.validUntil} onChange={handleChange}
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-neon/40" />
                 </div>
+                <StoreSelectField
+                  label="Store Assignment *"
+                  stores={stores}
+                  value={form.store_id}
+                  onChange={(storeId) => setForm((prev) => ({ ...prev, store_id: storeId }))}
+                />
 
                 <div className="sm:col-span-2 lg:col-span-3 flex items-center justify-between pt-2">
                   <label className="flex items-center gap-2 text-sm cursor-pointer">
@@ -226,10 +240,19 @@ export default function AdminCoupons() {
                   </td>
                 </tr>
               ) : coupons.map(coupon => {
-                const expired = isExpired(coupon.validUntil);
+                const cid = coupon.id || coupon._id;
+                const dType = coupon.discount_type || coupon.discountType;
+                const dVal = coupon.discount_value ?? coupon.discountValue;
+                const minAmt = coupon.min_order_amount ?? coupon.minOrderAmount ?? 0;
+                const maxDisc = coupon.max_discount ?? coupon.maxDiscount;
+                const usedCnt = coupon.used_count ?? coupon.usedCount ?? 0;
+                const uLimit = coupon.usage_limit ?? coupon.usageLimit;
+                const vUntil = coupon.valid_until || coupon.validUntil;
+                const activeFlag = coupon.is_active ?? coupon.isActive;
+                const expired = vUntil ? isExpired(vUntil) : false;
                 return (
                   <motion.tr
-                    key={coupon._id}
+                    key={cid}
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     className="border-b border-white/5 hover:bg-white/[0.02] transition-colors"
@@ -237,26 +260,29 @@ export default function AdminCoupons() {
                     <td className="px-6 py-4">
                       <div>
                         <span className="font-mono font-bold text-neon">{coupon.code}</span>
+                        <p className="text-[11px] text-white/45 mt-0.5">
+                          {coupon.store_id && storeMap[coupon.store_id] ? storeMap[coupon.store_id].name : 'Unassigned'}
+                        </p>
                         {coupon.description && (
                           <p className="text-xs text-white/30 mt-0.5">{coupon.description}</p>
                         )}
                       </div>
                     </td>
                     <td className="px-6 py-4 font-medium">
-                      {coupon.discountType === 'percentage'
-                        ? `${coupon.discountValue}%`
-                        : `₹${coupon.discountValue}`}
-                      {coupon.maxDiscount && <span className="text-white/30 text-xs"> (max ₹{coupon.maxDiscount})</span>}
+                      {dType === 'percentage'
+                        ? `${dVal}%`
+                        : `₹${dVal}`}
+                      {maxDisc && <span className="text-white/30 text-xs"> (max ₹{maxDisc})</span>}
                     </td>
                     <td className="px-6 py-4 text-white/60">
-                      {coupon.minOrderAmount > 0 ? `₹${coupon.minOrderAmount}` : '—'}
+                      {minAmt > 0 ? `₹${minAmt}` : '—'}
                     </td>
                     <td className="px-6 py-4 text-white/60">
-                      {coupon.usedCount}{coupon.usageLimit ? `/${coupon.usageLimit}` : ''}
+                      {usedCnt}{uLimit ? `/${uLimit}` : ''}
                     </td>
-                    <td className="px-6 py-4 text-white/60 text-xs">{formatDate(coupon.validUntil)}</td>
+                    <td className="px-6 py-4 text-white/60 text-xs">{vUntil ? formatDate(vUntil) : '—'}</td>
                     <td className="px-6 py-4">
-                      {!coupon.isActive ? (
+                      {!activeFlag ? (
                         <span className="text-xs px-2.5 py-1 rounded-full bg-white/5 text-white/30">Inactive</span>
                       ) : expired ? (
                         <span className="text-xs px-2.5 py-1 rounded-full bg-red-500/10 text-red-400">Expired</span>
@@ -266,7 +292,7 @@ export default function AdminCoupons() {
                     </td>
                     <td className="px-6 py-4">
                       <button
-                        onClick={() => deleteCoupon(coupon._id, coupon.code)}
+                        onClick={() => deleteCoupon(cid, coupon.code)}
                         className="text-xs px-3 py-1 rounded-lg border border-red-500/20 text-red-400 hover:bg-red-500/10 transition-colors"
                       >
                         Delete

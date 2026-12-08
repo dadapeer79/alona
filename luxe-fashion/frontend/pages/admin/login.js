@@ -11,12 +11,41 @@ export default function AdminLogin() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Already logged in → go to admin
+  // Verify live Supabase session + active admin role before auto-redirecting (never trust localStorage alone)
   useEffect(() => {
-    if (user?.role === 'admin') {
-      router.replace('/admin/products');
-    }
-  }, [user]);
+    let cancelled = false;
+    const verifyActiveSession = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) {
+        if (!cancelled && user?.role === 'admin') {
+          setUser(null);
+        }
+        return;
+      }
+
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('id, email, role, is_active')
+        .eq('id', session.user.id)
+        .single();
+
+      if (cancelled) return;
+      if (profile?.role === 'admin' && profile?.is_active !== false) {
+        setUser({
+          id: session.user.id,
+          email: session.user.email,
+          role: 'admin',
+          name: session.user.user_metadata?.name || 'Administrator',
+        });
+        router.replace('/admin/stores');
+      }
+    };
+
+    verifyActiveSession().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -35,14 +64,14 @@ export default function AdminLogin() {
 
       if (authError) throw authError;
 
-      // 2. Verify admin role in profiles table
+      // 2. Verify active admin role in profiles table
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
-        .select('id, email, role')
+        .select('id, email, role, is_active')
         .eq('id', authData.user.id)
         .single();
 
-      if (profileError || profile?.role !== 'admin') {
+      if (profileError || profile?.role !== 'admin' || profile?.is_active === false) {
         await supabase.auth.signOut();
         throw new Error('Access denied. You are not an authorized administrator.');
       }
@@ -56,7 +85,7 @@ export default function AdminLogin() {
       });
 
       toast.success('Welcome back, Admin!');
-      router.replace('/admin/products');
+      router.replace('/admin/stores');
     } catch (error) {
       toast.error(error.message || 'Invalid credentials or unauthorized access.');
       console.error('Login error:', error);

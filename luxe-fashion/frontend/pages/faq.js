@@ -3,8 +3,6 @@
 // ============================================
 import Head from 'next/head';
 import { useState } from 'react';
-import Navbar from '../components/layout/Navbar';
-import Footer from '../components/layout/Footer';
 import { motion, AnimatePresence } from 'framer-motion';
 
 const faqs = [
@@ -17,7 +15,7 @@ const faqs = [
       },
       {
         q: 'How do I track my order?',
-        a: 'Once your order is shipped, you will receive an email with tracking details. You can also visit My Orders in your account to see real-time status updates.'
+        a: 'Orders are confirmed and updated directly on WhatsApp. Once dispatched, our team sends courier tracking details straight to your WhatsApp chat, or you can reach us via Contact Us with your order reference.'
       },
       {
         q: 'Can I cancel my order after placing it?',
@@ -138,7 +136,6 @@ export default function FAQPage() {
         <title>FAQ – ALONA</title>
         <meta name="description" content="Frequently asked questions about orders, shipping, returns, and more." />
       </Head>
-      <Navbar />
       <main className="min-h-screen bg-[#050505] pt-24 pb-20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6">
           {/* Header */}
@@ -187,7 +184,6 @@ export default function FAQPage() {
           </motion.div>
         </div>
       </main>
-      <Footer />
     </>
   );
 }

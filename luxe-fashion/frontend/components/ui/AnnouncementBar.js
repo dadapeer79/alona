@@ -27,7 +27,7 @@ export default function AnnouncementBar() {
   if (!isVisible) return null;
 
   return (
-    <div className="announcement-bar text-center py-2.5 px-4 text-xs tracking-widest text-black relative overflow-hidden">
+    <div className="announcement-bar text-center py-2 px-9 text-[11px] sm:text-xs tracking-widest text-black relative overflow-hidden">
       <div className="absolute inset-0 announcement-bar" />
       <div className="relative flex items-center justify-center gap-8 overflow-hidden">
         {/* Scrolling ticker */}
@@ -42,8 +42,10 @@ export default function AnnouncementBar() {
         </motion.div>
       </div>
       <button
+        type="button"
+        aria-label="Dismiss announcement"
         onClick={() => setIsVisible(false)}
-        className="absolute right-4 top-1/2 -translate-y-1/2 text-black/50 hover:text-black"
+        className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-black/60 hover:text-black"
       >
         ✕
       </button>

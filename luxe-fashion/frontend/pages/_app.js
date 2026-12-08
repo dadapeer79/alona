@@ -95,11 +95,11 @@ export default function App({ Component, pageProps }) {
         }}
       />
 
-      {/* Announcement bar */}
-      <AnnouncementBar />
-
-      {/* Navigation */}
-      <Navbar />
+      {/* Fixed Header Stack: Announcement Bar + Navigation */}
+      <header className="fixed top-0 left-0 right-0 z-50">
+        <AnnouncementBar />
+        <Navbar />
+      </header>
 
       {/* Cart Drawer */}
       <CartDrawer />

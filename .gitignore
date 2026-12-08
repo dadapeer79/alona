@@ -1,9 +1,18 @@
 # Workspace-level ignores
 node_modules/
+**/node_modules/
 tmpclaude-*
+**/tmpclaude-*
 nul
+*.log
+**/.next/
 
-# Keep local environment secrets out of Git
+# Never commit database dumps or local env secrets
+**/backups/
+.env
+.env.*
+!**/.env.example
+!**/.env.local.example
 **/.env.local
 **/.env.development.local
 **/.env.test.local

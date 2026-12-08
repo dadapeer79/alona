@@ -9,7 +9,7 @@ import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
 import { NextSeo } from 'next-seo';
 import { useCartStore, useWishlistStore, useAuthStore } from '../../lib/store';
-import { supabase } from '../../lib/supabase';
+import { reviewAPI, enquiryAPI } from '../../lib/api';
 import { openWhatsApp } from '../../lib/whatsapp';
 import toast from 'react-hot-toast';
 
@@ -52,52 +52,73 @@ export default function ProductPage({ product, relatedProducts }) {
   const [buyNowDiscount, setBuyNowDiscount] = useState({ code: '', amount: 0, isValid: false });
   const [validatingPromo, setValidatingPromo] = useState(false);
 
+  // Product Enquiry modal state
+  const [productEnquiryOpen, setProductEnquiryOpen] = useState(false);
+  const [productEnquiryChannel, setProductEnquiryChannel] = useState('web');
+  const [submittingProductEnquiry, setSubmittingProductEnquiry] = useState(false);
+  const [savedEnquiryWa, setSavedEnquiryWa] = useState(null);
+  const [productEnquiryForm, setProductEnquiryForm] = useState({
+    customer_name: '',
+    customer_phone: '',
+    customer_email: '',
+    message: '',
+  });
+
   const productId = product?.id || product?._id;
+  const reviewCount = reviews.length || product?.numReviews || product?.num_reviews || 0;
+  const averageRating = useMemo(() => {
+    if (reviews.length > 0) {
+      const total = reviews.reduce((sum, review) => sum + Number(review.rating || 0), 0);
+      return total / reviews.length;
+    }
+    return Number(product?.rating || 0);
+  }, [reviews, product?.rating]);
 
   const fetchReviews = async () => {
     if (!productId) return;
     try {
-      const { data, error } = await supabase
-        .from('reviews')
-        .select('*')
-        .eq('product_id', productId)
-        .eq('is_approved', true)
-        .order('created_at', { ascending: false });
-        
-      if (!error && data) {
-        setReviews(data);
-      } else {
-        setReviews([]);
-      }
+      const res = await reviewAPI.getByProduct(productId);
+      setReviews(res.data?.reviews || []);
     } catch {
       setReviews([]);
     }
   };
 
   useEffect(() => {
+    setSelectedImage(0);
+    setSelectedSize('');
+    setSelectedColor('');
     fetchReviews();
   }, [productId]);
 
   if (!product) return (
-    <div className="min-h-screen flex items-center justify-center">
-      <p className="text-white/40">Product not found</p>
+    <div className="min-h-screen flex items-center justify-center flex-col gap-4">
+      <p className="text-white/50">Product not found or currently unavailable.</p>
+      <Link href="/shop" className="text-neon text-sm hover:underline">Back to Marketplace →</Link>
     </div>
   );
 
   const price = product.salePrice || product.price || 0;
   const discount = product.salePrice ? Math.round((1 - product.salePrice / product.price) * 100) : 0;
-  const images = product.images || [];
-  const reviewCount = reviews.length || product.numReviews || 0;
-  const averageRating = useMemo(() => {
-    if (reviews.length > 0) {
-      const total = reviews.reduce((sum, review) => sum + Number(review.rating || 0), 0);
-      return total / reviews.length;
-    }
-    return Number(product.rating || 0);
-  }, [reviews, product.rating]);
+  const images = Array.from(
+    new Set(
+      (Array.isArray(product.images) ? product.images : [])
+        .map((img) => (typeof img === 'string' ? img : img?.url || img?.publicUrl || ''))
+        .map((u) => String(u || '').trim())
+        .filter((u) => u && !/^(blob:|data:)/i.test(u))
+    )
+  );
+  const safeSelectedIndex = selectedImage >= 0 && selectedImage < images.length ? selectedImage : 0;
+  const activeImage = images[safeSelectedIndex] || images[0] || '';
+  const normalizedSizes = (product.sizes?.length ? product.sizes : product.size_stock || [])
+    .map((s) => (typeof s === 'string' ? s : s?.size))
+    .filter(Boolean);
+  const normalizedColors = (product.colors || [])
+    .map((c) => (typeof c === 'string' ? c : c?.name))
+    .filter(Boolean);
 
   const handleAddToCart = () => {
-    if (!selectedSize && product.sizes?.length > 0) {
+    if (!selectedSize && normalizedSizes.length > 0) {
       toast.error('Please select a size');
       return;
     }
@@ -108,106 +129,121 @@ export default function ProductPage({ product, relatedProducts }) {
     if (!buyNowPromo.trim()) return;
     setValidatingPromo(true);
     try {
-      const { data: coupon, error } = await supabase
-        .from('coupons')
-        .select('*')
-        .eq('code', buyNowPromo.trim().toUpperCase())
-        .single();
-
       const subtotal = price * quantity;
-
-      if (error || !coupon) {
+      const { couponAPI } = await import('../../lib/api');
+      const res = await couponAPI.validate(buyNowPromo.trim(), subtotal, product.store_id || product.store?.id);
+      if (res.data?.success && res.data?.coupon) {
+        setBuyNowDiscount({
+          code: res.data.coupon.code,
+          amount: Number(res.data.discount || 0),
+          isValid: true,
+        });
+        toast.success('Promo code applied!');
+      } else {
         toast.error('Invalid or expired promo code');
         setBuyNowDiscount({ code: '', amount: 0, isValid: false });
-      } else if (!coupon.is_active) {
-        toast.error('This promo code is currently unavailable');
-        setBuyNowDiscount({ code: '', amount: 0, isValid: false });
-      } else if (coupon.expires_at && new Date(coupon.expires_at) < new Date()) {
-        toast.error('This promo code has expired');
-        setBuyNowDiscount({ code: '', amount: 0, isValid: false });
-      } else if (coupon.min_order_amount && subtotal < coupon.min_order_amount) {
-        toast.error(`Minimum order amount is ₹${coupon.min_order_amount}`);
-        setBuyNowDiscount({ code: '', amount: 0, isValid: false });
-      } else {
-        let discount = 0;
-        if (coupon.discount_type === 'percentage') {
-          discount = subtotal * (coupon.discount_value / 100);
-          if (coupon.max_discount && discount > coupon.max_discount) discount = coupon.max_discount;
-        } else {
-          discount = coupon.discount_value;
-        }
-        discount = Math.min(discount, subtotal);
-        setBuyNowDiscount({ code: coupon.code, amount: discount, isValid: true });
-        toast.success('Promo code applied!');
       }
     } catch (err) {
-      toast.error('Failed to apply promo code');
+      toast.error(err.response?.data?.error || 'Invalid or expired promo code');
+      setBuyNowDiscount({ code: '', amount: 0, isValid: false });
     }
     setValidatingPromo(false);
   };
 
-  const handleBuyNow = async () => {
-    if (!selectedSize && product.sizes?.length > 0) {
+  const handleBuyNow = () => {
+    if (!selectedSize && normalizedSizes.length > 0) {
       toast.error('Please select a size');
       return;
     }
-    
-    let text = `*New Order from ALONA LABEL*%0A%0A`;
-    text += `• ${quantity}x ${product.name} `;
-    if (selectedSize) text += `(Size: ${selectedSize}) `;
-    if (selectedColor) text += `(Color: ${selectedColor}) `;
-    
     const subtotal = price * quantity;
-    text += `- ₹${subtotal.toLocaleString()}%0A`;
-    text += `%0A*Subtotal:* ₹${subtotal.toLocaleString()}%0A`;
-    
-    let finalTotal = subtotal;
-    if (buyNowDiscount.isValid && buyNowDiscount.amount > 0) {
-      text += `*Promo Code:* ${buyNowDiscount.code}%0A`;
-      text += `*Discount:* -₹${buyNowDiscount.amount.toLocaleString()}%0A`;
-      finalTotal = subtotal - buyNowDiscount.amount;
-    }
-    
-    text += `*Final Total:* ₹${finalTotal.toLocaleString()}%0A%0A`;
-    text += `Please let me know how to proceed with the payment and shipping details.`;
-    
-    await openWhatsApp({ encodedText: text });
+    const discountPart = buyNowDiscount.isValid && buyNowDiscount.amount > 0
+      ? ` with promo ${buyNowDiscount.code} (-₹${buyNowDiscount.amount})`
+      : '';
+    setProductEnquiryChannel('whatsapp');
+    setProductEnquiryForm((f) => ({
+      ...f,
+      message: f.message || `Buy Now request for ${quantity}x ${product.name}${selectedSize ? ` (Size: ${selectedSize})` : ''}${selectedColor ? ` (Color: ${selectedColor})` : ''} — Est. ₹${subtotal}${discountPart}.`,
+    }));
+    setProductEnquiryOpen(true);
   };
 
   const handleSubmitReview = async (e) => {
     e.preventDefault();
-    const reviewerName = user?.name || reviewForm.authorName?.trim() || user?.email?.split('@')[0] || 'Customer';
+    if (!user) {
+      toast.error('Please sign in to submit a verified review');
+      router.push(`/login?redirect=/product/${encodeURIComponent(product.slug || productId)}`);
+      return;
+    }
+
     setSubmitingReview(true);
     try {
-      const newReview = {
-        product_id: productId,
-        user_id: user?.id || null,
-        user_name: reviewerName,
+      const res = await reviewAPI.create({
+        productId,
         rating: Number(reviewForm.rating) || 5,
         title: reviewForm.title?.trim() || 'Review',
         comment: reviewForm.comment?.trim() || '',
-        is_approved: true, // Auto-approved so it displays immediately
-      };
-      
-      const { error } = await supabase.from('reviews').insert(newReview);
-      
-      if (error) throw error;
-      
+      });
+
       setReviewForm({ rating: 5, title: '', comment: '', authorName: '' });
-      toast.success('Thank you! Your review has been published.');
+      toast.success(res.data?.message || 'Thank you! Your review has been submitted for admin approval.');
       fetchReviews();
     } catch (err) {
-      toast.error(err.message || 'Failed to submit review');
+      toast.error(err.response?.data?.error || err.message || 'Failed to submit review');
     }
     setSubmitingReview(false);
+  };
+
+  const handleSubmitProductEnquiry = async (e) => {
+    e.preventDefault();
+    if (!productId) return;
+    setSubmittingProductEnquiry(true);
+    try {
+      const res = await enquiryAPI.submit({
+        store_id: product.store?.id || product.store_id || undefined,
+        product_id: productId,
+        enquiry_type: 'retail',
+        customer_name: productEnquiryForm.customer_name,
+        customer_phone: productEnquiryForm.customer_phone,
+        customer_email: productEnquiryForm.customer_email || undefined,
+        quantity,
+        specifications: {
+          item_title: product.name,
+          size: selectedSize || undefined,
+          color: selectedColor || undefined,
+          unit_price: price,
+          promo_code: buyNowDiscount.isValid ? buyNowDiscount.code : undefined,
+        },
+        message: productEnquiryForm.message || `Product enquiry for ${product.name}`,
+        channel: productEnquiryChannel,
+      });
+      const preparedUrl = res.data?.whatsapp?.whatsappUrl || '';
+      const ref = res.data?.enquiry?.enquiry_ref || 'saved';
+      setSavedEnquiryWa({ ref, whatsappUrl: preparedUrl });
+      if (preparedUrl) {
+        const launch = await openWhatsApp({ whatsappUrl: preparedUrl });
+        if (launch?.opened) {
+          toast.success(`Request ${ref} saved! Please press SEND in WhatsApp.`);
+        } else {
+          toast.success(`Request ${ref} saved! Use Open WhatsApp below to send.`);
+        }
+      } else {
+        toast.success(`Request ${ref} saved!`);
+      }
+      setProductEnquiryChannel('web');
+      setProductEnquiryForm({ customer_name: '', customer_phone: '', customer_email: '', message: '' });
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Could not submit product enquiry');
+    } finally {
+      setSubmittingProductEnquiry(false);
+    }
   };
 
   return (
     <>
       <NextSeo
-        title={`${product.name} - ALONA`}
+        title={`${product.name} - ${product.store?.name || 'ALONA LABEL'}`}
         description={product.shortDescription || product.description}
-        openGraph={{ images: [{ url: images[0] }] }}
+        openGraph={images[0] ? { images: [{ url: images[0] }] } : undefined}
       />
 
       <div className="pt-24 min-h-screen">
@@ -254,9 +290,9 @@ export default function ProductPage({ product, relatedProducts }) {
                     className="relative aspect-square rounded-2xl overflow-hidden bg-[#111] cursor-zoom-in"
                     onClick={() => setIsZoomed(true)}
                   >
-                    {images[selectedImage] ? (
+                    {activeImage ? (
                       <Image
-                        src={images[selectedImage]}
+                        src={activeImage}
                         alt={product.name}
                         fill
                         className="object-contain"
@@ -274,24 +310,34 @@ export default function ProductPage({ product, relatedProducts }) {
                       {product.isTrending && <span className="badge-trending text-white text-xs px-3 py-1 rounded-full font-semibold">🔥 HOT</span>}
                     </div>
 
-                    {/* Zoom hint */}
-                    <div className="absolute bottom-4 right-4 glass rounded-full px-3 py-1 text-xs text-white/40">
-                      Click to zoom
-                    </div>
+                    {/* Image counter + Zoom hint */}
+                    {images.length > 1 && (
+                      <div className="absolute bottom-4 left-4 glass rounded-full px-3 py-1 text-xs text-white/70">
+                        {safeSelectedIndex + 1} / {images.length}
+                      </div>
+                    )}
+                    {activeImage && (
+                      <div className="absolute bottom-4 right-4 glass rounded-full px-3 py-1 text-xs text-white/40">
+                        Click to zoom
+                      </div>
+                    )}
                   </div>
 
                   {/* Thumbnails */}
                   {images.length > 1 && (
-                    <div className="flex gap-3 mt-4 overflow-x-auto pb-2">
+                    <div className="flex gap-3 mt-4 overflow-x-auto pb-2" role="tablist" aria-label="Product gallery thumbnails">
                       {images.map((img, i) => (
                         <button
-                          key={i}
+                          key={`${img}-${i}`}
+                          type="button"
                           onClick={() => setSelectedImage(i)}
+                          aria-label={`View photo ${i + 1} of ${images.length}`}
+                          aria-pressed={i === safeSelectedIndex}
                           className={`relative w-20 h-24 rounded-xl overflow-hidden flex-shrink-0 transition-all ${
-                            i === selectedImage ? 'ring-2 ring-neon' : 'ring-1 ring-white/10 opacity-60 hover:opacity-100'
+                            i === safeSelectedIndex ? 'ring-2 ring-neon' : 'ring-1 ring-white/10 opacity-60 hover:opacity-100'
                           }`}
                         >
-                          <Image src={img} alt="" fill className="object-cover" sizes="80px" />
+                          <Image src={img} alt={`${product.name} view ${i + 1}`} fill className="object-cover" sizes="80px" />
                         </button>
                       ))}
                     </div>
@@ -302,8 +348,23 @@ export default function ProductPage({ product, relatedProducts }) {
 
             {/* Right: Product Info */}
             <div className="space-y-6">
-              {/* Category */}
-              <p className="text-neon text-xs tracking-[0.3em] uppercase">{product.subCategory || product.category}</p>
+              {/* Category & Verified Store */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-neon text-xs tracking-[0.3em] uppercase">{product.subCategory || product.category}</p>
+                {product.store && (
+                  <Link
+                    href={`/stores/${product.store.slug}`}
+                    className={`inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full border transition-colors ${
+                      product.store.is_alona_official
+                        ? 'bg-neon/15 border-neon/40 text-neon hover:bg-neon/25 font-semibold'
+                        : 'bg-white/5 border-white/15 text-white/80 hover:border-neon/40 hover:text-neon'
+                    }`}
+                  >
+                    <span>{product.store.is_alona_official ? '★' : '✓'}</span>
+                    <span>Sold by {product.store.name}</span>
+                  </Link>
+                )}
+              </div>
 
               {/* Name */}
               <h1 className="font-heading text-4xl font-bold leading-tight">{product.name}</h1>
@@ -331,13 +392,13 @@ export default function ProductPage({ product, relatedProducts }) {
               <hr className="border-white/10" />
 
               {/* Color Selection */}
-              {product.colors?.length > 0 && (
+              {normalizedColors.length > 0 && (
                 <div>
                   <p className="text-sm text-white/60 mb-3">
                     Color: <span className="text-white font-medium">{selectedColor || 'Select color'}</span>
                   </p>
                   <div className="flex gap-3 flex-wrap">
-                    {product.colors.map(c => (
+                    {normalizedColors.map(c => (
                       <button
                         key={c}
                         onClick={() => setSelectedColor(c)}
@@ -354,16 +415,16 @@ export default function ProductPage({ product, relatedProducts }) {
               )}
 
               {/* Size Selection */}
-              {product.sizes?.length > 0 && (
+              {normalizedSizes.length > 0 && (
                 <div>
                   <div className="flex items-center justify-between mb-3">
                     <p className="text-sm text-white/60">
                       Size: <span className="text-white font-medium">{selectedSize || 'Select size'}</span>
                     </p>
-                    <button className="text-xs text-neon hover:underline">Size Guide</button>
+                    <Link href="/size-guide" className="text-xs text-neon hover:underline">Size Guide</Link>
                   </div>
                   <div className="flex gap-3 flex-wrap">
-                    {product.sizes.map(s => (
+                    {normalizedSizes.map(s => (
                       <button
                         key={s}
                         onClick={() => setSelectedSize(s)}
@@ -409,10 +470,10 @@ export default function ProductPage({ product, relatedProducts }) {
                 <button
                   onClick={() => toggleWishlist(product)}
                   className={`w-14 h-14 rounded-xl border transition-all flex items-center justify-center ${
-                    isWishlisted(product._id) ? 'bg-red-500/20 border-red-500/30 text-red-400' : 'border-white/20 text-white/40 hover:border-red-400/30 hover:text-red-400'
+                    isWishlisted(productId) ? 'bg-red-500/20 border-red-500/30 text-red-400' : 'border-white/20 text-white/40 hover:border-red-400/30 hover:text-red-400'
                   }`}
                 >
-                  <svg className={`w-6 h-6 ${isWishlisted(product._id) ? 'fill-current' : 'fill-none stroke-current'}`} viewBox="0 0 24 24">
+                  <svg className={`w-6 h-6 ${isWishlisted(productId) ? 'fill-current' : 'fill-none stroke-current'}`} viewBox="0 0 24 24">
                     <path strokeWidth={1.5} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
                   </svg>
                 </button>
@@ -456,7 +517,25 @@ export default function ProductPage({ product, relatedProducts }) {
                     Buy Now 
                     {buyNowDiscount.isValid && `• ₹${((price * quantity) - buyNowDiscount.amount).toLocaleString()}`}
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setProductEnquiryOpen(true)}
+                    className="w-full py-3 glass border border-white/15 hover:border-neon/40 rounded-xl text-xs font-bold uppercase tracking-widest text-white/80 hover:text-neon transition-all"
+                  >
+                    Ask a Question / Enquire About Product
+                  </button>
                 </div>
+              )}
+
+              {product.stock_status === 'out_of_stock' && (
+                <button
+                  type="button"
+                  onClick={() => setProductEnquiryOpen(true)}
+                  className="w-full py-3 glass border border-white/15 hover:border-neon/40 rounded-xl text-xs font-bold uppercase tracking-widest text-white/80 hover:text-neon transition-all"
+                >
+                  Enquire About Restock / Custom Order
+                </button>
               )}
 
               {/* Shipping badge */}
@@ -490,7 +569,19 @@ export default function ProductPage({ product, relatedProducts }) {
 
                 {activeTab === 'details' && (
                   <div className="space-y-3 text-sm">
-                    {product.material && <div className="flex gap-4"><span className="text-white/40 w-28">Material</span><span>{product.material}</span></div>}
+                    {product.store && (
+                      <div className="flex gap-4">
+                        <span className="text-white/40 w-28">Seller Store</span>
+                        <Link href={`/stores/${product.store.slug}`} className="text-neon hover:underline">
+                          {product.store.name} ({product.store.store_code})
+                        </Link>
+                      </div>
+                    )}
+                    {(product.fabric || product.material) && (
+                      <div className="flex gap-4"><span className="text-white/40 w-28">Fabric</span><span>{product.fabric || product.material}</span></div>
+                    )}
+                    {product.gsm && <div className="flex gap-4"><span className="text-white/40 w-28">GSM Weight</span><span>{product.gsm} GSM</span></div>}
+                    {product.moq > 1 && <div className="flex gap-4"><span className="text-white/40 w-28">Min Order</span><span>{product.moq} pcs</span></div>}
                     {product.fit && <div className="flex gap-4"><span className="text-white/40 w-28">Fit</span><span>{product.fit}</span></div>}
                     {product.careInstructions && <div className="flex gap-4"><span className="text-white/40 w-28">Care</span><span>{product.careInstructions}</span></div>}
                     {product.occasion?.length > 0 && <div className="flex gap-4"><span className="text-white/40 w-28">Occasion</span><span>{product.occasion.join(', ')}</span></div>}
@@ -499,42 +590,46 @@ export default function ProductPage({ product, relatedProducts }) {
 
                 {activeTab === 'reviews' && (
                   <div className="space-y-6">
-                    {/* Write review */}
-                    <form onSubmit={handleSubmitReview} className="glass rounded-xl p-5 space-y-4">
-                      <h4 className="font-medium text-white">Write a Review</h4>
-                      <StarRating rating={reviewForm.rating} setRating={r => setReviewForm(f => ({...f, rating: r}))} editable />
-                      
-                      {!user && (
+                    {/* Write review (verified authenticated purchasers; moderated by admin) */}
+                    {user ? (
+                      <form onSubmit={handleSubmitReview} className="glass rounded-xl p-5 space-y-4">
+                        <h4 className="font-medium text-white">Write a Review</h4>
+                        <StarRating rating={reviewForm.rating} setRating={r => setReviewForm(f => ({...f, rating: r}))} editable />
+
                         <input
                           type="text"
-                          placeholder="Your Name (e.g. Shoukath)"
-                          value={reviewForm.authorName || ''}
-                          onChange={e => setReviewForm(f => ({...f, authorName: e.target.value}))}
+                          placeholder="Review title (e.g. Great quality & fit!)"
+                          value={reviewForm.title}
+                          onChange={e => setReviewForm(f => ({...f, title: e.target.value}))}
                           className="input-alona"
                           required
                         />
-                      )}
-
-                      <input
-                        type="text"
-                        placeholder="Review title (e.g. Great quality & fit!)"
-                        value={reviewForm.title}
-                        onChange={e => setReviewForm(f => ({...f, title: e.target.value}))}
-                        className="input-alona"
-                        required
-                      />
-                      <textarea
-                        placeholder="Share your experience with this product..."
-                        value={reviewForm.comment}
-                        onChange={e => setReviewForm(f => ({...f, comment: e.target.value}))}
-                        className="input-alona resize-none"
-                        rows={3}
-                        required
-                      />
-                      <button type="submit" disabled={submitingReview} className="w-full py-3 gradient-neon rounded-lg text-black font-bold disabled:opacity-50 transition-all hover:shadow-[0_0_20px_rgba(200,255,0,0.3)]">
-                        {submitingReview ? 'Submitting...' : 'Post Review'}
-                      </button>
-                    </form>
+                        <textarea
+                          placeholder="Share your experience with this product..."
+                          value={reviewForm.comment}
+                          onChange={e => setReviewForm(f => ({...f, comment: e.target.value}))}
+                          className="input-alona resize-none"
+                          rows={3}
+                          required
+                        />
+                        <button type="submit" disabled={submitingReview} className="w-full py-3 gradient-neon rounded-lg text-black font-bold disabled:opacity-50 transition-all hover:shadow-[0_0_20px_rgba(200,255,0,0.3)]">
+                          {submitingReview ? 'Submitting...' : 'Submit Review for Approval'}
+                        </button>
+                      </form>
+                    ) : (
+                      <div className="glass rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <h4 className="font-medium text-white text-sm">Verified Customer Reviews</h4>
+                          <p className="text-xs text-white/50 mt-0.5">Sign in with your account to review delivered purchases.</p>
+                        </div>
+                        <Link
+                          href={`/login?redirect=/product/${encodeURIComponent(product.slug || productId)}`}
+                          className="px-5 py-2.5 gradient-neon text-black font-bold text-xs uppercase tracking-widest rounded-lg text-center"
+                        >
+                          Sign In to Review
+                        </Link>
+                      </div>
+                    )}
 
                     {/* Review list */}
                     {reviews.length === 0 ? (
@@ -543,7 +638,13 @@ export default function ProductPage({ product, relatedProducts }) {
                       reviews.map(review => (
                         <div key={review.id} className="glass rounded-xl p-5">
                           <div className="flex items-start gap-3 mb-3">
-                            <img src={review.user_avatar || '/images/default-avatar.png'} className="w-9 h-9 rounded-full object-cover" />
+                            {review.user_avatar ? (
+                              <img src={review.user_avatar} alt={review.user_name || 'Reviewer'} className="w-9 h-9 rounded-full object-cover" />
+                            ) : (
+                              <div className="w-9 h-9 rounded-full bg-neon/15 border border-neon/30 text-neon font-bold text-xs flex items-center justify-center flex-shrink-0">
+                                {(review.user_name || 'A')[0].toUpperCase()}
+                              </div>
+                            )}
                             <div className="flex-1">
                               <div className="flex items-center gap-2">
                                 <span className="font-medium text-sm">{review.user_name}</span>
@@ -568,7 +669,7 @@ export default function ProductPage({ product, relatedProducts }) {
 
       {/* Zoom Modal */}
       <AnimatePresence>
-        {isZoomed && images[selectedImage] && (
+        {isZoomed && activeImage && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -582,7 +683,7 @@ export default function ProductPage({ product, relatedProducts }) {
               exit={{ scale: 0.8 }}
               className="relative max-w-2xl w-full aspect-square"
             >
-              <Image src={images[selectedImage].url} alt="" fill className="object-contain" sizes="80vw" />
+              <Image src={activeImage} alt={product.name} fill className="object-contain" sizes="80vw" />
             </motion.div>
             <button className="absolute top-6 right-6 text-white/40 hover:text-white">
               <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -592,36 +693,126 @@ export default function ProductPage({ product, relatedProducts }) {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Product Enquiry Modal */}
+      {productEnquiryOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setProductEnquiryOpen(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSubmitProductEnquiry}
+            className="w-full max-w-md glass-dark rounded-2xl border border-white/15 p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-[11px] text-neon uppercase tracking-widest">Product Enquiry</p>
+                <h2 className="font-heading text-2xl text-white">{product.name}</h2>
+                {product.store?.name && (
+                  <p className="text-xs text-white/45 mt-0.5">Store: {product.store.name}</p>
+                )}
+              </div>
+              <button type="button" onClick={() => setProductEnquiryOpen(false)} className="text-white/40 hover:text-white">✕</button>
+            </div>
+            <input
+              type="text"
+              required
+              placeholder="Your Name *"
+              value={productEnquiryForm.customer_name}
+              onChange={(e) => setProductEnquiryForm((f) => ({ ...f, customer_name: e.target.value }))}
+              className="input-alona text-sm w-full"
+            />
+            <input
+              type="tel"
+              required
+              placeholder="Phone / WhatsApp *"
+              value={productEnquiryForm.customer_phone}
+              onChange={(e) => setProductEnquiryForm((f) => ({ ...f, customer_phone: e.target.value }))}
+              className="input-alona text-sm w-full"
+            />
+            <input
+              type="email"
+              placeholder="Email (optional)"
+              value={productEnquiryForm.customer_email}
+              onChange={(e) => setProductEnquiryForm((f) => ({ ...f, customer_email: e.target.value }))}
+              className="input-alona text-sm w-full"
+            />
+            <textarea
+              rows={3}
+              required
+              placeholder="Ask about fit, fabric, delivery timeline, or bulk availability..."
+              value={productEnquiryForm.message}
+              onChange={(e) => setProductEnquiryForm((f) => ({ ...f, message: e.target.value }))}
+              className="input-alona text-sm w-full"
+            />
+            {savedEnquiryWa ? (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-2 text-xs">
+                <p className="text-emerald-200">
+                  Saved ({savedEnquiryWa.ref}). Open WhatsApp and manually press Send to share with ALONA LABEL.
+                </p>
+                <div className="flex gap-2 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSavedEnquiryWa(null);
+                      setProductEnquiryOpen(false);
+                    }}
+                    className="px-3 py-1.5 rounded border border-white/15 text-white/70"
+                  >
+                    Done
+                  </button>
+                  {savedEnquiryWa.whatsappUrl && (
+                    <a
+                      href={savedEnquiryWa.whatsappUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-4 py-1.5 rounded gradient-neon text-black font-bold"
+                    >
+                      Open WhatsApp ↗
+                    </a>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <button
+                type="submit"
+                disabled={submittingProductEnquiry}
+                className="w-full py-3.5 gradient-neon text-black font-bold text-xs uppercase tracking-widest rounded-xl disabled:opacity-50"
+              >
+                {submittingProductEnquiry ? 'SAVING...' : 'SAVE & OPEN WHATSAPP'}
+              </button>
+            )}
+          </form>
+        </div>
+      )}
     </>
   );
 }
 
-import { createClient } from '@supabase/supabase-js';
-
 export async function getServerSideProps(context) {
   try {
     const { slug } = context.params;
-    
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-    
-    if (!supabaseUrl || supabaseUrl.includes('placeholder')) {
+    const { supabaseAdmin, getActiveStores, PUBLIC_PRODUCT_COLUMNS } = await import('../../lib/supabaseAdmin');
+
+    const { storeMap, activeStoreIds, error: storeErr } = await getActiveStores();
+    if (storeErr || activeStoreIds.length === 0) {
       return { props: { product: null } };
     }
-    
-    const supabase = createClient(supabaseUrl, supabaseKey);
-    const { data, error } = await supabase
+
+    const { data, error } = await supabaseAdmin
       .from('products')
-      .select('*')
+      .select(PUBLIC_PRODUCT_COLUMNS)
       .eq('slug', slug)
       .eq('is_active', true)
+      .eq('publication_status', 'published')
+      .in('store_id', activeStoreIds)
       .single();
 
-    if (error || !data) {
+    if (error || !data || !data.store_id || !storeMap.has(data.store_id)) {
       return { props: { product: null } };
     }
 
-    // Normalize field names (Supabase snake_case → component camelCase compatibility)
     const product = {
       ...data,
       _id: data.id,
@@ -629,6 +820,7 @@ export async function getServerSideProps(context) {
       isNewArrival: data.is_new_arrival,
       isOnSale: data.is_on_sale,
       isTrending: data.is_trending,
+      store: storeMap.get(data.store_id),
     };
 
     return { props: { product } };

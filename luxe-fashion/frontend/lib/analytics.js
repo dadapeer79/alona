@@ -47,9 +47,11 @@ export const trackEvent = async (eventType, payload = {}) => {
 export const trackPageView = async (path) => {
   if (typeof window === 'undefined') return;
 
+  // Strip query parameters & hashes so guest order tokens (?token=...) never enter analytics payloads
+  const cleanPath = String(path || '').split('?')[0].split('#')[0] || '/';
   await trackEvent('page_view', {
-    page: path,
-    endpoint: path,
+    page: cleanPath,
+    endpoint: cleanPath,
     method: 'GET',
   });
 };

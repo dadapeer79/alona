@@ -29,13 +29,62 @@ export const useAuthStore = create(
 );
 
 // ─── Cart Store ──────────────────────────────
+const resolveCartItemStore = (item) => {
+  if (!item) return null;
+  const id = item.store_id || item.store?.id || null;
+  const name = item.store?.name || item.brand || 'ALONA LABEL';
+  const slug = item.store?.slug || (item.store?.is_alona_official ? 'alona-label' : null);
+  return {
+    id,
+    name,
+    slug,
+    store_code: item.store?.store_code || null,
+    is_alona_official: Boolean(item.store?.is_alona_official),
+    is_verified: Boolean(item.store?.is_verified),
+  };
+};
+
 export const useCartStore = create(
   persist(
     (set, get) => ({
       items: [],
+      storeConflict: null,
+
+      getCartStore: () => {
+        const { items } = get();
+        if (!items || items.length === 0) return null;
+        return resolveCartItemStore(items[0]);
+      },
+      getCartStores: () => {
+        const { items } = get();
+        const groups = new Map();
+        for (const item of items || []) {
+          const st = resolveCartItemStore(item);
+          const sid = st?.id || 'unassigned';
+          const unitPrice = Number(item.sale_price ?? item.salePrice ?? item.price ?? 0);
+          const lineSub = Math.round(unitPrice * (item.qty || 1) * 100) / 100;
+          if (!groups.has(sid)) {
+            groups.set(sid, {
+              id: st?.id || null,
+              name: st?.name || 'Marketplace Store',
+              slug: st?.slug || null,
+              store_code: st?.store_code || null,
+              subtotal: 0,
+              itemCount: 0,
+              items: [],
+            });
+          }
+          const g = groups.get(sid);
+          g.subtotal = Math.round((g.subtotal + lineSub) * 100) / 100;
+          g.itemCount += item.qty || 1;
+          g.items.push(item);
+        }
+        return Array.from(groups.values());
+      },
 
       addToCart: (product, size, color, quantity = 1) => {
         const { items } = get();
+
         // Use 'id' (Supabase) or '_id' (legacy) as identifier
         const pid = product.id || product._id;
         const key = `${pid}-${size}-${color}`;
@@ -44,24 +93,63 @@ export const useCartStore = create(
           return `${iid}-${i.selectedSize}-${i.selectedColor}` === key;
         });
 
+        const normalizedItem = {
+          ...product,
+          store_id: product.store_id || product.store?.id || null,
+          store: product.store || null,
+        };
+
         if (existing) {
-          set({ items: items.map(i => {
-            const iid = i.id || i._id;
-            return `${iid}-${i.selectedSize}-${i.selectedColor}` === key
-              ? { ...i, qty: i.qty + quantity }
-              : i;
-          })});
+          set({
+            items: items.map(i => {
+              const iid = i.id || i._id;
+              return `${iid}-${i.selectedSize}-${i.selectedColor}` === key
+                ? { ...i, qty: i.qty + quantity }
+                : i;
+            }),
+            storeConflict: null,
+          });
         } else {
-          set({ items: [...items, { ...product, selectedSize: size, selectedColor: color, qty: quantity }] });
+          set({
+            items: [...items, { ...normalizedItem, selectedSize: size, selectedColor: color, qty: quantity }],
+            storeConflict: null,
+          });
         }
         toast.success('Added to cart!', { icon: '🛍️' });
+        return { added: true, conflict: false };
       },
 
+      replaceCartWithPending: () => {
+        const { storeConflict } = get();
+        if (!storeConflict?.pending) {
+          set({ storeConflict: null });
+          return;
+        }
+        const { product, size, color, quantity } = storeConflict.pending;
+        const normalizedItem = {
+          ...product,
+          store_id: product.store_id || product.store?.id || null,
+          store: product.store || null,
+        };
+        set({
+          items: [{ ...normalizedItem, selectedSize: size, selectedColor: color, qty: quantity }],
+          appliedCoupon: null,
+          storeConflict: null,
+        });
+        toast.success(`Switched cart to ${storeConflict.incomingStore?.name || 'selected store'}`, { icon: '🛍️' });
+      },
+
+      dismissStoreConflict: () => set({ storeConflict: null }),
+
       removeFromCart: (productId, size, color) => {
-        set({ items: get().items.filter(i => {
+        const nextItems = get().items.filter(i => {
           const iid = i.id || i._id;
           return !(iid === productId && i.selectedSize === size && i.selectedColor === color);
-        })});
+        });
+        set({
+          items: nextItems,
+          ...(nextItems.length === 0 ? { appliedCoupon: null } : {}),
+        });
       },
 
       updateQty: (productId, size, color, qty) => {
@@ -77,7 +165,7 @@ export const useCartStore = create(
         })});
       },
 
-      clearCart: () => set({ items: [], appliedCoupon: null }),
+      clearCart: () => set({ items: [], appliedCoupon: null, storeConflict: null }),
 
       appliedCoupon: null,
 
@@ -88,13 +176,23 @@ export const useCartStore = create(
       getTotalItems: () => get().items.reduce((sum, i) => sum + i.qty, 0),
       getSubtotal: () => get().items.reduce((sum, i) => sum + (i.sale_price || i.salePrice || i.price) * i.qty, 0),
       getDiscountAmount: () => {
-        const subtotal = get().getSubtotal();
-        const coupon = get().appliedCoupon;
+        const { items, appliedCoupon: coupon } = get();
         if (!coupon) return 0;
-        
+
+        const targetStoreId = coupon.store_id || coupon.storeId || null;
+        const eligibleSubtotal = targetStoreId
+          ? (items || []).reduce((sum, i) => {
+              const sid = i.store_id || i.store?.id || null;
+              if (sid !== targetStoreId) return sum;
+              return sum + Number(i.sale_price ?? i.salePrice ?? i.price ?? 0) * (i.qty || 1);
+            }, 0)
+          : get().getSubtotal();
+
+        if (eligibleSubtotal <= 0) return 0;
+
         let discount = 0;
         if (coupon.discountType === 'percentage' || coupon.discount_type === 'percentage') {
-          discount = subtotal * ((coupon.discountValue || coupon.discount_value) / 100);
+          discount = eligibleSubtotal * ((coupon.discountValue || coupon.discount_value) / 100);
           const maxDiscount = coupon.maxDiscount || coupon.max_discount;
           if (maxDiscount && discount > maxDiscount) {
             discount = maxDiscount;
@@ -102,15 +200,18 @@ export const useCartStore = create(
         } else {
           discount = coupon.discountValue || coupon.discount_value || 0;
         }
-        
-        // Ensure discount is not greater than subtotal
-        return Math.min(discount, subtotal);
+
+        // Ensure discount is not greater than eligible store subtotal
+        return Math.min(Math.round(discount * 100) / 100, eligibleSubtotal);
       },
       getFinalTotal: () => {
         return get().getSubtotal() - get().getDiscountAmount();
       },
     }),
-    { name: 'alona-cart' }
+    {
+      name: 'alona-cart',
+      partialize: (state) => ({ items: state.items, appliedCoupon: state.appliedCoupon }),
+    }
   )
 );
 

@@ -1,10 +1,5 @@
-import { createClient } from '@supabase/supabase-js';
+import { supabaseAdmin } from '../../../lib/supabaseAdmin';
 import { SETTINGS_ROW_ID, validateAndNormalizeWhatsAppNumber } from '../../../lib/whatsappValidation';
-
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
-);
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
@@ -15,7 +10,7 @@ export default async function handler(req, res) {
 
   const { data, error } = await supabaseAdmin
     .from('settings')
-    .select('whatsapp_number')
+    .select('whatsapp_number, shipping_flat_rate, free_shipping_threshold')
     .eq('id', SETTINGS_ROW_ID)
     .single();
 
@@ -31,5 +26,7 @@ export default async function handler(req, res) {
 
   return res.status(200).json({
     whatsapp_number: validation.number,
+    shipping_flat_rate: Math.max(Number(data?.shipping_flat_rate || 0), 0),
+    free_shipping_threshold: Math.max(Number(data?.free_shipping_threshold || 0), 0),
   });
 }

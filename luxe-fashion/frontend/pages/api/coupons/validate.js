@@ -1,37 +1,56 @@
-import { createClient } from '@supabase/supabase-js';
-
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
-);
-
-async function getUser(req) {
-  const token = req.headers.authorization?.replace('Bearer ', '');
-  if (!token) return null;
-  const { data: { user } } = await supabaseAdmin.auth.getUser(token);
-  return user;
-}
+import { supabaseAdmin, getActiveStores } from '../../../lib/supabaseAdmin';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  const user = await getUser(req);
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() || '';
+  let user = null;
+  if (token) {
+    const { data } = await supabaseAdmin.auth.getUser(token);
+    user = data?.user || null;
+  }
 
-  const { code, orderAmount } = req.body;
-  if (!code || orderAmount === undefined) {
-    return res.status(400).json({ error: 'code and orderAmount are required' });
+  const { code, orderAmount, store_id, storeId, storeIds, storeSubtotals } = req.body || {};
+  const numericAmount = Number(orderAmount);
+  if (!code || typeof code !== 'string' || !code.trim() || !Number.isFinite(numericAmount) || numericAmount < 0) {
+    return res.status(400).json({ error: 'Valid code and non-negative orderAmount are required' });
+  }
+  const requestedStoreId = typeof (store_id ?? storeId) === 'string' ? (store_id ?? storeId).trim() : '';
+  const requestedStoreIds = Array.isArray(storeIds)
+    ? storeIds.map((id) => (typeof id === 'string' ? id.trim() : '')).filter(Boolean)
+    : [];
+
+  // Enforce public visibility parity: fail closed on active stores lookup
+  const { storeMap, error: storeErr } = await getActiveStores();
+  if (storeErr || storeMap.size === 0) {
+    return res.status(404).json({ error: 'Coupon not found' });
   }
 
   // Find coupon (case-insensitive)
   const { data: coupon, error } = await supabaseAdmin
     .from('coupons')
-    .select('*')
+    .select('id, code, description, discount_type, discount_value, min_order_amount, max_discount, usage_limit, used_count, per_user_limit, valid_from, valid_until, is_active, used_by, store_id')
     .eq('code', code.toUpperCase().trim())
     .single();
 
-  if (error || !coupon) {
+  // Hide unassigned coupons and coupons tied to inactive/suspended stores
+  if (error || !coupon || !coupon.store_id || !storeMap.has(coupon.store_id)) {
     return res.status(404).json({ error: 'Coupon not found' });
   }
+
+  if (requestedStoreId && coupon.store_id !== requestedStoreId) {
+    return res.status(400).json({ error: 'Coupon is not valid for the selected store.' });
+  }
+  if (!requestedStoreId && requestedStoreIds.length > 0 && !requestedStoreIds.includes(coupon.store_id)) {
+    return res.status(400).json({ error: 'Coupon is not valid for any store in your bag.' });
+  }
+
+  // Scope minimum order & discount to the coupon's store subtotal when storeSubtotals map is supplied
+  const storeSpecificRaw =
+    storeSubtotals && typeof storeSubtotals === 'object' ? Number(storeSubtotals[coupon.store_id]) : NaN;
+  const eligibleAmount =
+    Number.isFinite(storeSpecificRaw) && storeSpecificRaw >= 0 ? storeSpecificRaw : numericAmount;
 
   const now = new Date();
 
@@ -51,9 +70,9 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Coupon usage limit reached' });
   }
 
-  if (orderAmount < (coupon.min_order_amount || 0)) {
+  if (eligibleAmount < (coupon.min_order_amount || 0)) {
     return res.status(400).json({
-      error: `Minimum order amount of ₹${coupon.min_order_amount} required`,
+      error: `Minimum order amount of ₹${coupon.min_order_amount} required for that store`,
     });
   }
 
@@ -69,7 +88,7 @@ export default async function handler(req, res) {
   // Calculate discount
   let discount = 0;
   if (coupon.discount_type === 'percentage') {
-    discount = (orderAmount * coupon.discount_value) / 100;
+    discount = (eligibleAmount * coupon.discount_value) / 100;
     if (coupon.max_discount !== null) {
       discount = Math.min(discount, coupon.max_discount);
     }
@@ -77,7 +96,7 @@ export default async function handler(req, res) {
     discount = coupon.discount_value;
   }
 
-  discount = Math.min(discount, orderAmount);
+  discount = Math.min(discount, eligibleAmount);
   discount = Math.round(discount * 100) / 100;
 
   return res.status(200).json({
@@ -89,6 +108,7 @@ export default async function handler(req, res) {
       discount_type: coupon.discount_type,
       discount_value: coupon.discount_value,
       max_discount: coupon.max_discount,
+      store_id: coupon.store_id,
     },
     discount,
   });

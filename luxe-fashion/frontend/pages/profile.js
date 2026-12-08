@@ -8,13 +8,12 @@ import Image from 'next/image';
 import { motion } from 'framer-motion';
 import { NextSeo } from 'next-seo';
 import { useAuthStore } from '../lib/store';
-import { userAPI, orderAPI, uploadAPI } from '../lib/api';
+import { userAPI } from '../lib/api';
 import toast from 'react-hot-toast';
 
 export default function ProfilePage() {
   const router = useRouter();
   const { user, setUser } = useAuthStore();
-  const [orders, setOrders] = useState([]);
   const [tab, setTab] = useState('profile');
   const [editMode, setEditMode] = useState(false);
   const [form, setForm] = useState({ name: '', email: '', gender: '', dateOfBirth: '' });
@@ -23,7 +22,6 @@ export default function ProfilePage() {
   useEffect(() => {
     if (!user) { router.replace('/login?redirect=/profile'); return; }
     setForm({ name: user.name || '', email: user.email || '', gender: user.gender || '', dateOfBirth: user.dateOfBirth || '' });
-    orderAPI.getMyOrders().then(res => setOrders(res.data.orders || [])).catch(() => {});
   }, [user]);
 
   const handleSaveProfile = async (e) => {
@@ -40,23 +38,7 @@ export default function ProfilePage() {
     setSaving(false);
   };
 
-  const handleAvatarUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const formData = new FormData();
-    formData.append('avatar', file);
-    try {
-      await uploadAPI.uploadAvatar(formData);
-      await useAuthStore.getState().fetchUser();
-      toast.success('Avatar updated!');
-    } catch {
-      toast.error('Upload failed');
-    }
-  };
-
   if (!user) return null;
-
-  const statusColors = { pending: 'yellow', processing: 'blue', shipped: 'purple', delivered: 'green', cancelled: 'red' };
 
   return (
     <>
@@ -67,7 +49,7 @@ export default function ProfilePage() {
           {/* Profile Header */}
           <div className="flex items-center gap-6 mb-10 glass rounded-2xl p-6">
             {/* Avatar */}
-            <div className="relative group">
+            <div className="relative">
               <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-neon/30">
                 <Image
                   src={user.avatar || '/images/default-avatar.png'}
@@ -77,10 +59,6 @@ export default function ProfilePage() {
                   className="w-full h-full object-cover"
                 />
               </div>
-              <label className="absolute inset-0 rounded-full bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
-                <span className="text-xs text-white">Change</span>
-                <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} />
-              </label>
             </div>
 
             <div className="flex-1">
@@ -94,14 +72,10 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            <div className="hidden sm:grid grid-cols-3 gap-6 text-center">
+            <div className="hidden sm:grid grid-cols-2 gap-6 text-center">
               <div>
-                <p className="text-2xl font-bold text-neon">{orders.length}</p>
-                <p className="text-xs text-white/40">Orders</p>
-              </div>
-              <div>
-                <p className="text-2xl font-bold text-neon">{orders.filter(o => o.orderStatus === 'delivered').length}</p>
-                <p className="text-xs text-white/40">Delivered</p>
+                <p className="text-lg font-bold text-neon capitalize">{user.role || 'member'}</p>
+                <p className="text-xs text-white/40">Account</p>
               </div>
               <div>
                 <p className="text-2xl font-bold text-neon">{user.wishlist?.length || 0}</p>
@@ -112,7 +86,7 @@ export default function ProfilePage() {
 
           {/* Tabs */}
           <div className="flex gap-2 mb-8 overflow-x-auto pb-2">
-            {['profile', 'orders', 'wishlist', 'addresses'].map(t => (
+            {['profile', 'wishlist', 'addresses'].map(t => (
               <button
                 key={t}
                 onClick={() => setTab(t)}
@@ -187,50 +161,6 @@ export default function ProfilePage() {
             </motion.div>
           )}
 
-          {/* Orders Tab */}
-          {tab === 'orders' && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-              {orders.length === 0 ? (
-                <div className="text-center py-16">
-                  <span className="text-6xl">🛍️</span>
-                  <p className="text-white/40 mt-4">No orders yet</p>
-                  <Link href="/shop" className="mt-4 inline-block text-neon hover:underline">Start Shopping →</Link>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {orders.map(order => (
-                    <div key={order._id} className="glass rounded-2xl p-6">
-                      <div className="flex items-start justify-between mb-4">
-                        <div>
-                          <p className="font-mono font-semibold text-neon">{order.orderId}</p>
-                          <p className="text-xs text-white/40 mt-0.5">{new Date(order.createdAt).toLocaleDateString()}</p>
-                        </div>
-                        <span className={`text-xs font-medium px-3 py-1 rounded-full capitalize bg-${statusColors[order.orderStatus] || 'gray'}-500/10 text-${statusColors[order.orderStatus] || 'gray'}-400`}>
-                          {order.orderStatus}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-3 mb-4 overflow-x-auto pb-2">
-                        {order.items?.slice(0, 4).map((item, i) => (
-                          <div key={i} className="flex items-center gap-2 flex-shrink-0 bg-white/5 rounded-lg px-3 py-2 text-xs">
-                            <span>{item.name}</span>
-                            <span className="text-white/40">×{item.quantity}</span>
-                          </div>
-                        ))}
-                        {order.items?.length > 4 && <span className="text-xs text-white/30 flex-shrink-0">+{order.items.length - 4} more</span>}
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <p className="font-bold text-lg">₹{order.totalAmount?.toLocaleString()}</p>
-                        <Link href={`/orders/${order.orderId}`} className="text-sm text-neon hover:underline">Track Order →</Link>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </motion.div>
-          )}
-
           {/* Wishlist Tab */}
           {tab === 'wishlist' && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
@@ -242,20 +172,26 @@ export default function ProfilePage() {
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-                  {user.wishlist.map(product => (
-                    <Link key={product._id} href={`/product/${product.slug || product._id}`}
-                      className="glass rounded-xl overflow-hidden hover:border-white/20 border border-white/5 transition-all hover:-translate-y-1">
-                      <div className="relative aspect-square">
-                        {product.images?.[0]?.url ? (
-                          <Image src={product.images[0].url} alt={product.name} fill className="object-cover" sizes="200px" />
-                        ) : <div className="w-full h-full bg-white/5" />}
-                      </div>
-                      <div className="p-3">
-                        <p className="text-sm font-medium line-clamp-1">{product.name}</p>
-                        <p className="text-neon font-semibold text-sm mt-1">₹{(product.salePrice || product.price)?.toLocaleString()}</p>
-                      </div>
-                    </Link>
-                  ))}
+                  {user.wishlist.map(product => {
+                    const wishImg = typeof product.images?.[0] === 'string'
+                      ? product.images[0]
+                      : (product.images?.[0]?.url || product.images?.[0]?.publicUrl || null);
+                    const pid = product.id || product._id;
+                    return (
+                      <Link key={pid} href={`/product/${product.slug || pid}`}
+                        className="glass rounded-xl overflow-hidden hover:border-white/20 border border-white/5 transition-all hover:-translate-y-1">
+                        <div className="relative aspect-square">
+                          {wishImg ? (
+                            <Image src={wishImg} alt={product.name} fill className="object-cover" sizes="200px" />
+                          ) : <div className="w-full h-full bg-white/5" />}
+                        </div>
+                        <div className="p-3">
+                          <p className="text-sm font-medium line-clamp-1">{product.name}</p>
+                          <p className="text-neon font-semibold text-sm mt-1">₹{(product.sale_price ?? product.salePrice ?? product.price)?.toLocaleString()}</p>
+                        </div>
+                      </Link>
+                    );
+                  })}
                 </div>
               )}
             </motion.div>

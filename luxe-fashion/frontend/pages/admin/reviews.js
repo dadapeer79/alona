@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import AdminLayout from '../../components/admin/AdminLayout';
-import { supabase } from '../../lib/supabase';
+import { reviewAPI } from '../../lib/api';
 import { useAuthStore } from '../../lib/store';
 import toast from 'react-hot-toast';
 
@@ -18,30 +18,22 @@ export default function AdminReviews() {
 
   const fetchReviews = async () => {
     setLoading(true);
-    const { data, error } = await supabase
-      .from('reviews')
-      .select('*, product:products(name)')
-      .order('created_at', { ascending: false });
-      
-    if (error && error.code !== '42P01') {
+    try {
+      const res = await reviewAPI.getAllAdmin();
+      setReviews(res.data?.reviews || []);
+    } catch {
       toast.error('Failed to load reviews');
-    } else {
-      setReviews(data || []);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const handleToggleApproval = async (id, currentStatus) => {
     try {
-      const { error } = await supabase
-        .from('reviews')
-        .update({ is_approved: !currentStatus })
-        .eq('id', id);
-        
-      if (error) throw error;
+      await reviewAPI.moderate(id, !currentStatus);
       toast.success(currentStatus ? 'Review hidden' : 'Review approved');
       fetchReviews();
-    } catch (err) {
+    } catch {
       toast.error('Failed to update review status');
     }
   };
@@ -49,15 +41,10 @@ export default function AdminReviews() {
   const handleDelete = async (id) => {
     if (!confirm('Are you sure you want to delete this review?')) return;
     try {
-      const { error } = await supabase
-        .from('reviews')
-        .delete()
-        .eq('id', id);
-        
-      if (error) throw error;
+      await reviewAPI.delete(id);
       toast.success('Review deleted');
       fetchReviews();
-    } catch (err) {
+    } catch {
       toast.error('Failed to delete review');
     }
   };

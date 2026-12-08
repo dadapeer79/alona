@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
+import StoreSelectField, { useAdminStores } from '../../components/admin/StoreSelectField';
 import { supabase } from '../../lib/supabase';
+import { couponAPI } from '../../lib/api';
+import { uploadAdminMediaFile } from '../../lib/mediaUpload';
 import toast from 'react-hot-toast';
 
 // ── Tab IDs ──────────────────────────────────────────────────────────────
@@ -65,12 +68,13 @@ function HeroBannerTab() {
 
   const uploadImage = async () => {
     if (!imageFile) return form.image_url || null;
-    const ext = imageFile.name.split('.').pop();
-    const filename = `banners/${Date.now()}.${ext}`;
-    const { data, error } = await supabase.storage.from('media').upload(filename, imageFile, { upsert: true });
-    if (error) { toast.error('Image upload failed: ' + error.message); return null; }
-    const { data: urlData } = supabase.storage.from('media').getPublicUrl(data.path);
-    return urlData.publicUrl;
+    try {
+      const { publicUrl } = await uploadAdminMediaFile(imageFile, 'banners');
+      return publicUrl;
+    } catch (err) {
+      toast.error(err.message || 'Image upload failed');
+      return null;
+    }
   };
 
   const handleSave = async (e) => {
@@ -286,27 +290,34 @@ function AnnouncementTab() {
 // COUPONS TAB
 // ══════════════════════════════════════════════════════════════
 function CouponsTab() {
+  const { stores, storeMap } = useAdminStores();
   const [coupons, setCoupons] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ code: '', discount_type: 'percentage', discount_value: '', min_order_amount: 0, is_active: true, usage_limit: '' });
+  const [form, setForm] = useState({ code: '', discount_type: 'percentage', discount_value: '', min_order_amount: 0, is_active: true, usage_limit: '', store_id: '' });
 
   useEffect(() => { fetchCoupons(); }, []);
 
   const fetchCoupons = async () => {
     setLoading(true);
-    const { data, error } = await supabase.from('coupons').select('*').order('created_at', { ascending: false });
-    if (error) { 
-      if (error.code === '42P01') toast.error('Coupons table not found — run db setup');
-      else toast.error('Failed to load coupons');
-    } else setCoupons(data || []);
-    setLoading(false);
+    try {
+      const res = await couponAPI.getAll();
+      setCoupons(res.data?.coupons || []);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to load coupons');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (!editingId && !form.store_id) {
+      toast.error('Please select the approved store for this coupon');
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -315,46 +326,53 @@ function CouponsTab() {
         discount_value: parseFloat(form.discount_value) || 0,
         min_order_amount: parseFloat(form.min_order_amount) || 0,
         is_active: form.is_active,
-        usage_limit: form.usage_limit ? parseInt(form.usage_limit) : null,
-        updated_at: new Date().toISOString(),
+        usage_limit: form.usage_limit ? parseInt(form.usage_limit, 10) : null,
+        ...(form.store_id ? { store_id: form.store_id } : {}),
       };
 
       if (editingId) {
-        const { error } = await supabase.from('coupons').update(payload).eq('id', editingId);
-        if (error) throw error;
+        await couponAPI.update(editingId, payload);
         toast.success('Coupon updated!');
       } else {
-        payload.created_at = new Date().toISOString();
-        const { error } = await supabase.from('coupons').insert(payload);
-        if (error) throw error;
+        await couponAPI.create(payload);
         toast.success('Coupon created!');
       }
 
       setShowForm(false); setEditingId(null);
-      setForm({ code: '', discount_type: 'percentage', discount_value: '', min_order_amount: 0, is_active: true, usage_limit: '' });
+      setForm({ code: '', discount_type: 'percentage', discount_value: '', min_order_amount: 0, is_active: true, usage_limit: '', store_id: '' });
       fetchCoupons();
     } catch (err) {
-      toast.error(err.message || 'Save failed');
+      toast.error(err.response?.data?.error || err.message || 'Save failed');
     } finally {
       setSaving(false);
     }
   };
 
   const handleEdit = (c) => {
-    setForm({ ...c, discount_value: String(c.discount_value), usage_limit: c.usage_limit ? String(c.usage_limit) : '' });
+    setForm({ ...c, store_id: c.store_id || '', discount_value: String(c.discount_value), usage_limit: c.usage_limit ? String(c.usage_limit) : '' });
     setEditingId(c.id); setShowForm(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleDelete = async (id) => {
     if (!confirm('Delete this coupon?')) return;
-    const { error } = await supabase.from('coupons').delete().eq('id', id);
-    if (error) toast.error('Delete failed'); else { toast.success('Coupon deleted'); fetchCoupons(); }
+    try {
+      await couponAPI.delete(id);
+      toast.success('Coupon deleted');
+      fetchCoupons();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Delete failed');
+    }
   };
 
   const handleToggle = async (c) => {
-    const { error } = await supabase.from('coupons').update({ is_active: !c.is_active }).eq('id', c.id);
-    if (error) toast.error('Failed'); else { toast.success(c.is_active ? 'Coupon deactivated' : 'Coupon activated'); fetchCoupons(); }
+    try {
+      await couponAPI.update(c.id, { is_active: !c.is_active });
+      toast.success(c.is_active ? 'Coupon deactivated' : 'Coupon activated');
+      fetchCoupons();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed');
+    }
   };
 
   return (
@@ -399,6 +417,14 @@ function CouponsTab() {
               <input type="number" min="1" value={form.usage_limit} onChange={e => setForm(f => ({ ...f, usage_limit: e.target.value }))}
                 className="input-alona mt-1" placeholder="Leave empty = unlimited" />
             </div>
+            <StoreSelectField
+              label="Store Assignment *"
+              stores={stores}
+              value={form.store_id}
+              onChange={(storeId) => setForm((f) => ({ ...f, store_id: storeId }))}
+              isEditing={Boolean(editingId)}
+              className="md:col-span-2"
+            />
           </div>
           <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
             <input type="checkbox" checked={form.is_active} onChange={e => setForm(f => ({ ...f, is_active: e.target.checked }))}
@@ -433,9 +459,14 @@ function CouponsTab() {
                   {c.min_order_amount > 0 && (
                     <span className="text-xs text-white/40">Min order ₹{c.min_order_amount}</span>
                   )}
+                  {c.store_id && storeMap[c.store_id] ? (
+                    <span className="text-xs text-white/50">{storeMap[c.store_id].name}</span>
+                  ) : (
+                    <span className="text-xs text-amber-400">Unassigned</span>
+                  )}
                 </div>
                 <p className="text-xs text-white/30 mt-1">
-                  Used {c.usage_count || 0} times {c.usage_limit ? `/ ${c.usage_limit}` : '(unlimited)'}
+                  Used {c.used_count ?? c.usage_count ?? 0} times {c.usage_limit ? `/ ${c.usage_limit}` : '(unlimited)'}
                 </p>
               </div>
               <div className="flex gap-2">

@@ -53,15 +53,15 @@ export default function Footer() {
 
         {/* Shop */}
         <div>
-          <h4 className="text-xs tracking-widest uppercase text-white/60 mb-5">Shop</h4>
+          <h4 className="text-xs tracking-widest uppercase text-white/60 mb-5">Marketplace</h4>
           <ul className="space-y-3">
             {[
-              { label: 'New Drops', href: '/shop?sort=newest' },
-              { label: 'Tops', href: '/shop?collection=tops' },
-              { label: 'Bottoms', href: '/shop?collection=bottoms' },
-              { label: 'Outerwear', href: '/shop?collection=outerwear' },
-              { label: 'Accessories', href: '/shop?collection=accessories' },
-              { label: 'Sale', href: '/shop?sale=true' },
+              { label: 'Shop All Drops', href: '/shop?sort=newest' },
+              { label: 'Explore Stores', href: '/stores' },
+              { label: 'ALONA Official', href: '/stores/alona-label' },
+              { label: 'Wholesale Catalog', href: '/wholesale' },
+              { label: 'Custom Printing', href: '/customization' },
+              { label: 'Sale', href: '/shop?filter=sale' },
             ].map(s => (
               <li key={s.label}>
                 <Link href={s.href} className="text-white/40 hover:text-white text-sm transition-colors">
@@ -74,10 +74,10 @@ export default function Footer() {
 
         {/* Help */}
         <div>
-          <h4 className="text-xs tracking-widest uppercase text-white/60 mb-5">Help</h4>
+          <h4 className="text-xs tracking-widest uppercase text-white/60 mb-5">Partner & Help</h4>
           <ul className="space-y-3">
             {[
-              { label: 'Track Order', href: '/orders' },
+              { label: 'Become a Seller', href: '/become-a-seller' },
               { label: 'Returns & Exchanges', href: '/returns' },
               { label: 'Shipping Info', href: '/shipping' },
               { label: 'Size Guide', href: '/size-guide' },

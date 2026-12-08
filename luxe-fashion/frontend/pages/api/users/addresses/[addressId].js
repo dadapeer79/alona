@@ -1,26 +1,9 @@
-import { createClient } from '@supabase/supabase-js';
-
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
-);
-
-async function getUser(req) {
-  const token = req.headers.authorization?.replace('Bearer ', '');
-  if (!token) return null;
-  const { data: { user } } = await supabaseAdmin.auth.getUser(token);
-  return user;
-}
-
-async function isAdmin(user) {
-  if (!user) return false;
-  const { data } = await supabaseAdmin.from('profiles').select('role').eq('id', user.id).single();
-  return data?.role === 'admin';
-}
+import { supabaseAdmin, requireAuth } from '../../../../lib/supabaseAdmin';
 
 export default async function handler(req, res) {
-  const user = await getUser(req);
-  if (!user) return res.status(401).json({ success: false, message: 'Not authenticated' });
+  const auth = await requireAuth(req, res);
+  if (!auth) return;
+  const { user } = auth;
 
   const { addressId } = req.query;
   if (!addressId) return res.status(400).json({ success: false, message: 'Address ID is required' });

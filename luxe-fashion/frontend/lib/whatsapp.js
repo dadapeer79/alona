@@ -1,6 +1,7 @@
 // ============================================
-// CENTRALIZED WHATSAPP SETTINGS & LINK HELPER
+// CLIENT-SIDE SHARED WHATSAPP HELPERS
 // Single source of truth: /api/settings/public -> Supabase `settings` (id = 'global')
+// Uses shared builders from ./whatsappMessages.js. Never fakes delivery status.
 // ============================================
 import { useEffect } from 'react';
 import { create } from 'zustand';
@@ -10,8 +11,28 @@ import {
   validateAndNormalizeWhatsAppNumber,
   buildWhatsAppUrl,
 } from './whatsappValidation';
+import {
+  prepareWhatsAppLink,
+  buildOrderWhatsAppText,
+  buildEnquiryWhatsAppText,
+  buildPaymentReferenceWhatsAppText,
+  buildSellerApplicationWhatsAppText,
+  buildProductPageUrl,
+  resolvePublicProductImageUrl,
+} from './whatsappMessages';
 
-export { SETTINGS_ROW_ID, validateAndNormalizeWhatsAppNumber, buildWhatsAppUrl };
+export {
+  SETTINGS_ROW_ID,
+  validateAndNormalizeWhatsAppNumber,
+  buildWhatsAppUrl,
+  prepareWhatsAppLink,
+  buildOrderWhatsAppText,
+  buildEnquiryWhatsAppText,
+  buildPaymentReferenceWhatsAppText,
+  buildSellerApplicationWhatsAppText,
+  buildProductPageUrl,
+  resolvePublicProductImageUrl,
+};
 
 let inFlightFetch = null;
 
@@ -89,43 +110,56 @@ export const useWhatsAppStore = create((set, get) => ({
 }));
 
 /**
- * Safely opens a WhatsApp URL using the saved Supabase Website Settings number.
- * Never falls back to a hardcoded number if settings cannot be loaded.
+ * Opens a pre-built https://wa.me/... URL directly in a new tab.
+ * Returns { opened: boolean, popupBlocked: boolean }. Does NOT claim message was sent.
  */
-export async function openWhatsApp({ encodedText = '', onError } = {}) {
-  const unavailableMessage =
-    'WhatsApp ordering is temporarily unavailable because the store WhatsApp number could not be loaded.';
+export function launchPreparedWhatsAppUrl(url) {
+  if (!url || typeof window === 'undefined') {
+    return { opened: false, popupBlocked: false };
+  }
+  const popup = window.open(url, '_blank', 'noopener,noreferrer');
+  if (!popup) {
+    return { opened: false, popupBlocked: true };
+  }
+  return { opened: true, popupBlocked: false };
+}
 
+/**
+ * Safely opens WhatsApp using a pre-prepared server URL or builds one from settings.whatsapp_number.
+ * Never invents numbers and never claims the message was delivered.
+ */
+export async function openWhatsApp({ whatsappUrl = '', rawText = '', encodedText = '', onError } = {}) {
+  if (whatsappUrl) {
+    return launchPreparedWhatsAppUrl(whatsappUrl);
+  }
+
+  const unavailableMessage =
+    'WhatsApp is temporarily unavailable because the ALONA WhatsApp number could not be loaded.';
+
+  const encoded = encodedText || (rawText ? encodeURIComponent(rawText) : '');
   const store = useWhatsAppStore.getState();
 
-  // Synchronous path when already loaded to satisfy browser popup blockers
   if (store.status === 'ready' && store.whatsappNumber) {
-    const url = buildWhatsAppUrl(store.whatsappNumber, encodedText);
+    const url = buildWhatsAppUrl(store.whatsappNumber, encoded);
     if (url) {
-      window.open(url, '_blank', 'noopener,noreferrer');
-      return true;
+      return launchPreparedWhatsAppUrl(url);
     }
   }
 
-  // Otherwise attempt live fetch/retry from Supabase
   const number = await store.resolveWhatsAppNumber();
-  const url = buildWhatsAppUrl(number, encodedText);
+  const url = buildWhatsAppUrl(number, encoded);
 
   if (!url) {
     toast.error(unavailableMessage);
     if (onError) onError(unavailableMessage);
-    return false;
+    return { opened: false, popupBlocked: false };
   }
 
-  const popup = window.open(url, '_blank', 'noopener,noreferrer');
-  if (!popup) {
-    window.location.href = url;
-  }
-  return true;
+  return launchPreparedWhatsAppUrl(url);
 }
 
 /**
- * React hook for components/pages that need reactive access to the live WhatsApp URL.
+ * React hook for components/pages that need reactive access to the live central WhatsApp URL.
  */
 export function useWhatsAppSettings() {
   const whatsappNumber = useWhatsAppStore((s) => s.whatsappNumber);

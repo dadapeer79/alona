@@ -1,36 +1,8 @@
-import { createClient } from '@supabase/supabase-js';
+import { supabaseAdmin, requireAdmin } from '../../../lib/supabaseAdmin';
 import { SETTINGS_ROW_ID, validateAndNormalizeWhatsAppNumber } from '../../../lib/whatsappValidation';
-
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
-);
 
 const ADMIN_SETTINGS_FIELDS =
   'id, whatsapp_number, contact_email, store_address, shipping_flat_rate, free_shipping_threshold, updated_at';
-
-async function getAuthenticatedUser(req) {
-  const authHeader = req.headers.authorization || '';
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  const token = match?.[1]?.trim();
-  if (!token) return null;
-
-  const { data, error } = await supabaseAdmin.auth.getUser(token);
-  if (error || !data?.user) return null;
-  return data.user;
-}
-
-async function isAuthorizedAdmin(user) {
-  if (!user?.id) return false;
-  const { data: profile, error } = await supabaseAdmin
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single();
-
-  if (error || !profile) return false;
-  return profile.role === 'admin';
-}
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
@@ -40,14 +12,8 @@ export default async function handler(req, res) {
   }
 
   // Require real Supabase auth + admin profile role for both GET and PUT
-  const user = await getAuthenticatedUser(req);
-  if (!user) {
-    return res.status(401).json({ error: 'Authentication required' });
-  }
-
-  if (!(await isAuthorizedAdmin(user))) {
-    return res.status(403).json({ error: 'Admin access required' });
-  }
+  const auth = await requireAdmin(req, res);
+  if (!auth) return;
 
   if (req.method === 'GET') {
     const { data: existing, error } = await supabaseAdmin

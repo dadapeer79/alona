@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { supabase } from '../../lib/supabase';
+import { uploadAdminMediaFile } from '../../lib/mediaUpload';
 import toast from 'react-hot-toast';
 
 export default function AdminMedia() {
@@ -45,15 +46,11 @@ export default function AdminMedia() {
 
     setUploading(true);
     try {
-      const ext = file.name.split('.').pop();
-      const fileName = `${currentFolder}/${Date.now()}_img.${ext}`;
-      const { error } = await supabase.storage.from('media').upload(fileName, file);
-      if (error) throw error;
-      
+      await uploadAdminMediaFile(file, currentFolder);
       toast.success('Image uploaded');
       fetchImages();
     } catch (error) {
-      toast.error('Error uploading image');
+      toast.error(error.message || 'Error uploading image');
     } finally {
       setUploading(false);
     }

@@ -1,15 +1,19 @@
 import { useState, useEffect } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
+import StoreSelectField, { useAdminStores } from '../../components/admin/StoreSelectField';
+import ProductImagesField from '../../components/admin/ProductImagesField';
 import { supabase } from '../../lib/supabase';
+import { dedupeAndSanitizeImageUrls, uploadProductImagesBatch } from '../../lib/mediaUpload';
 import toast from 'react-hot-toast';
 
 const emptyForm = {
-  brand: '', name: '', description: '',
+  brand: '', name: '', description: '', store_id: '',
   wholesale_price: '', moq: 1, stock: 0,
   sizes: [], colors: [], images: [], is_active: true
 };
 
 export default function AdminWholesale() {
+  const { stores, storeMap } = useAdminStores();
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState(emptyForm);
@@ -17,6 +21,9 @@ export default function AdminWholesale() {
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [imageFiles, setImageFiles] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(null);
+  const [uploadErrors, setUploadErrors] = useState([]);
   const [sizesInput, setSizesInput] = useState('');
   const [colorsInput, setColorsInput] = useState('');
 
@@ -33,30 +40,52 @@ export default function AdminWholesale() {
     setLoading(false);
   };
 
-  const uploadImages = async () => {
-    const urls = [];
-    for (const file of imageFiles) {
-      const ext = file.name.split('.').pop();
-      const filename = `wholesale/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`;
-      const { data, error } = await supabase.storage.from('media').upload(filename, file, { upsert: true });
-      if (error) { toast.error('Image upload failed: ' + error.message); continue; }
-      const { data: urlData } = supabase.storage.from('media').getPublicUrl(data.path);
-      urls.push(urlData.publicUrl);
+  const uploadPendingImages = async () => {
+    const existing = dedupeAndSanitizeImageUrls(form.images || []);
+    if (!imageFiles.length) return { urls: existing, hadErrors: false };
+    setUploading(true);
+    setUploadErrors([]);
+    const { uploadedUrls, errors } = await uploadProductImagesBatch(imageFiles, {
+      folder: 'wholesale',
+      onProgress: (prog) => setUploadProgress(prog),
+    });
+    const merged = dedupeAndSanitizeImageUrls([...existing, ...uploadedUrls]);
+    setForm((f) => ({ ...f, images: merged }));
+    setImageFiles(errors.map((err) => err.file).filter(Boolean));
+    setUploadErrors(errors);
+    setUploadProgress(null);
+    setUploading(false);
+
+    if (uploadedUrls.length > 0) {
+      toast.success(`Uploaded ${uploadedUrls.length} image${uploadedUrls.length === 1 ? '' : 's'}`);
     }
-    return urls;
+    if (errors.length > 0) {
+      toast.error(`${errors.length} image upload(s) failed`);
+    }
+    return { urls: merged, hadErrors: errors.length > 0 };
   };
 
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
     try {
-      const newImageUrls = await uploadImages();
-      const allImages = [...(form.images || []), ...newImageUrls];
+      const { urls: allImages, hadErrors } = await uploadPendingImages();
+      if (hadErrors) {
+        setSaving(false);
+        return;
+      }
+
+      if (!editingId && !form.store_id) {
+        toast.error('Please select the approved store for this wholesale listing');
+        setSaving(false);
+        return;
+      }
 
       const payload = {
         brand: form.brand.trim(),
         name: form.name.trim(),
         description: form.description,
+        ...(form.store_id ? { store_id: form.store_id } : {}),
         wholesale_price: parseFloat(form.wholesale_price) || 0,
         moq: parseInt(form.moq) || 1,
         stock: parseInt(form.stock) || 0,
@@ -88,11 +117,18 @@ export default function AdminWholesale() {
   };
 
   const handleEdit = (p) => {
-    setForm({ ...p, wholesale_price: String(p.wholesale_price || '') });
+    setForm({
+      ...p,
+      store_id: p.store_id || '',
+      wholesale_price: String(p.wholesale_price || ''),
+      images: dedupeAndSanitizeImageUrls(p.images || []),
+    });
     setSizesInput((p.sizes || []).join(', '));
     setColorsInput((p.colors || []).join(', '));
     setEditingId(p.id);
     setImageFiles([]);
+    setUploadErrors([]);
+    setUploadProgress(null);
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -118,6 +154,8 @@ export default function AdminWholesale() {
     setEditingId(null);
     setShowForm(false);
     setImageFiles([]);
+    setUploadErrors([]);
+    setUploadProgress(null);
     setSizesInput('');
     setColorsInput('');
   };
@@ -160,6 +198,15 @@ export default function AdminWholesale() {
                 <input required value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
                   className="input-alona mt-1" placeholder="e.g. Classic Polo" />
               </div>
+              <StoreSelectField
+                label="Store Assignment *"
+                stores={stores}
+                value={form.store_id}
+                onChange={(storeId) => setForm((f) => ({ ...f, store_id: storeId }))}
+                isEditing={Boolean(editingId)}
+                className="md:col-span-2"
+                helperText="Partner listings require their approved partner store; ALONA is never auto-selected."
+              />
               <div>
                 <label className="label-alona">Wholesale Price (₹) *</label>
                 <input type="number" required min="0" value={form.wholesale_price} onChange={e => setForm(f => ({ ...f, wholesale_price: e.target.value }))}
@@ -193,27 +240,16 @@ export default function AdminWholesale() {
                 rows={3} className="input-alona mt-1 resize-none" placeholder="Product description..." />
             </div>
 
-            <div>
-              <label className="label-alona">Product Images</label>
-              <input type="file" accept="image/*" multiple
-                onChange={e => setImageFiles(Array.from(e.target.files))}
-                className="block mt-2 text-sm text-white/60 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-white/10 file:text-white file:text-xs file:cursor-pointer hover:file:bg-white/20" />
-              {imageFiles.length > 0 && (
-                <p className="text-xs text-neon mt-1">{imageFiles.length} file(s) selected</p>
-              )}
-              {form.images?.length > 0 && (
-                <div className="flex flex-wrap gap-2 mt-3">
-                  {form.images.map((img, i) => (
-                    <div key={i} className="relative group">
-                      <img src={img} alt="" className="w-16 h-16 object-cover rounded-lg border border-white/10" />
-                      <button type="button"
-                        onClick={() => setForm(f => ({ ...f, images: f.images.filter(u => u !== img) }))}
-                        className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">✕</button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <ProductImagesField
+              images={dedupeAndSanitizeImageUrls(form.images || [])}
+              onImagesChange={(next) => setForm((f) => ({ ...f, images: next }))}
+              pendingFiles={imageFiles}
+              onPendingFilesChange={setImageFiles}
+              onUploadPendingNow={uploadPendingImages}
+              uploading={uploading}
+              uploadProgress={uploadProgress}
+              uploadErrors={uploadErrors}
+            />
 
             <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
               <input type="checkbox" checked={form.is_active} onChange={e => setForm(f => ({ ...f, is_active: e.target.checked }))}
@@ -260,6 +296,11 @@ export default function AdminWholesale() {
                       <div className="flex-1 min-w-0">
                         <p className="font-bold text-white truncate">{p.name}</p>
                         <p className="text-xs text-white/40 mt-0.5">
+                          {p.store_id && storeMap[p.store_id] ? (
+                            <span className="text-white/60">{storeMap[p.store_id].name} · </span>
+                          ) : (
+                            <span className="text-amber-400">Unassigned · </span>
+                          )}
                           ₹{p.wholesale_price} · MOQ: {p.moq} · Stock: {p.stock}
                         </p>
                       </div>

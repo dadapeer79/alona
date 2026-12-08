@@ -1,7 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import AdminLayout from '../../components/admin/AdminLayout';
+import StoreSelectField, { useAdminStores } from '../../components/admin/StoreSelectField';
+import ProductImagesField from '../../components/admin/ProductImagesField';
 import { supabase } from '../../lib/supabase';
+import { dedupeAndSanitizeImageUrls, uploadAdminMediaFile, uploadProductImagesBatch } from '../../lib/mediaUpload';
 import { useAuthStore } from '../../lib/store';
 import toast from 'react-hot-toast';
 
@@ -13,23 +16,28 @@ const TABS = [
 
 export default function AdminCustomization() {
   const { user } = useAuthStore();
+  const { stores, storeMap } = useAdminStores();
   const router = useRouter();
   const [products, setProducts] = useState([]);
   const [pricing, setPricing] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('portfolio');
-  const [form, setForm] = useState({ name: '', description: '', is_active: true, images: [], available_sizes: [] });
-  const [pricingForm, setPricingForm] = useState({ min_quantity: '', max_quantity: '', price_per_unit: '', is_active: true });
+  const [form, setForm] = useState({ name: '', description: '', is_active: true, images: [], available_sizes: [], store_id: '' });
+  const [pricingForm, setPricingForm] = useState({ min_quantity: '', max_quantity: '', price_per_unit: '', is_active: true, store_id: '' });
   const [editingId, setEditingId] = useState(null);
+  const [editingPricingId, setEditingPricingId] = useState(null);
   
   // Portfolio state
   const [posts, setPosts] = useState([]);
-  const [postForm, setPostForm] = useState({ title: '', description: '', price: '', category: '', is_published: true });
+  const [postForm, setPostForm] = useState({ title: '', description: '', price: '', category: '', is_published: true, store_id: '' });
   const [editingPostId, setEditingPostId] = useState(null);
   const [postImageFile, setPostImageFile] = useState(null);
 
   const [saving, setSaving] = useState(false);
-  const [imageFile, setImageFile] = useState(null);
+  const [imageFiles, setImageFiles] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(null);
+  const [uploadErrors, setUploadErrors] = useState([]);
 
   useEffect(() => {
     if (user?.role !== 'admin') {
@@ -57,24 +65,60 @@ export default function AdminCustomization() {
 
   const handleImageUpload = async (file) => {
     if (!file) return null;
-    const ext = file.name.split('.').pop();
-    const filename = `customization/${Date.now()}.${ext}`;
-    const { data, error } = await supabase.storage.from('media').upload(filename, file, { upsert: true });
-    if (error) { toast.error('Image upload failed'); return null; }
-    const { data: urlData } = supabase.storage.from('media').getPublicUrl(data.path);
-    return urlData.publicUrl;
+    try {
+      const { publicUrl } = await uploadAdminMediaFile(file, 'customization');
+      return publicUrl;
+    } catch (err) {
+      toast.error(err.message || 'Image upload failed');
+      return null;
+    }
+  };
+
+  const uploadPendingProductImages = async () => {
+    const existing = dedupeAndSanitizeImageUrls(form.images || []);
+    if (!imageFiles.length) return { urls: existing, hadErrors: false };
+    setUploading(true);
+    setUploadErrors([]);
+    const { uploadedUrls, errors } = await uploadProductImagesBatch(imageFiles, {
+      folder: 'customization',
+      onProgress: (prog) => setUploadProgress(prog),
+    });
+    const merged = dedupeAndSanitizeImageUrls([...existing, ...uploadedUrls]);
+    setForm((f) => ({ ...f, images: merged }));
+    setImageFiles(errors.map((err) => err.file).filter(Boolean));
+    setUploadErrors(errors);
+    setUploadProgress(null);
+    setUploading(false);
+    if (uploadedUrls.length > 0) {
+      toast.success(`Uploaded ${uploadedUrls.length} image${uploadedUrls.length === 1 ? '' : 's'}`);
+    }
+    if (errors.length > 0) {
+      toast.error(`${errors.length} image upload(s) failed`);
+    }
+    return { urls: merged, hadErrors: errors.length > 0 };
   };
 
   const handleSaveProduct = async (e) => {
     e.preventDefault();
+    if (!editingId && !form.store_id) {
+      toast.error('Please select a store for this customization product');
+      return;
+    }
     setSaving(true);
     try {
-      let images = form.images || [];
-      if (imageFile) {
-        const url = await handleImageUpload(imageFile);
-        if (url) images = [...images, url];
+      const { urls: images, hadErrors } = await uploadPendingProductImages();
+      if (hadErrors) {
+        setSaving(false);
+        return;
       }
-      const payload = { ...form, images };
+      const payload = {
+        name: form.name,
+        description: form.description,
+        is_active: form.is_active,
+        images,
+        available_sizes: form.available_sizes || [],
+        ...(form.store_id ? { store_id: form.store_id } : {}),
+      };
       if (editingId) {
         const { error } = await supabase.from('customization_products').update(payload).eq('id', editingId);
         if (error) throw error;
@@ -84,9 +128,11 @@ export default function AdminCustomization() {
         if (error) throw error;
         toast.success('Product created!');
       }
-      setForm({ name: '', description: '', is_active: true, images: [], available_sizes: [] });
+      setForm({ name: '', description: '', is_active: true, images: [], available_sizes: [], store_id: '' });
       setEditingId(null);
-      setImageFile(null);
+      setImageFiles([]);
+      setUploadErrors([]);
+      setUploadProgress(null);
       fetchAll();
     } catch (err) { toast.error(err.message); }
     setSaving(false);
@@ -94,6 +140,10 @@ export default function AdminCustomization() {
 
   const handleSavePricing = async (e) => {
     e.preventDefault();
+    if (!editingPricingId && !pricingForm.store_id) {
+      toast.error('Please select a store for this pricing slab');
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -101,11 +151,19 @@ export default function AdminCustomization() {
         max_quantity: pricingForm.max_quantity ? parseInt(pricingForm.max_quantity) : null,
         price_per_unit: parseFloat(pricingForm.price_per_unit),
         is_active: pricingForm.is_active,
+        ...(pricingForm.store_id ? { store_id: pricingForm.store_id } : {}),
       };
-      const { error } = await supabase.from('customization_pricing').insert(payload);
-      if (error) throw error;
-      toast.success('Pricing slab added!');
-      setPricingForm({ min_quantity: '', max_quantity: '', price_per_unit: '', is_active: true });
+      if (editingPricingId) {
+        const { error } = await supabase.from('customization_pricing').update(payload).eq('id', editingPricingId);
+        if (error) throw error;
+        toast.success('Pricing slab updated!');
+      } else {
+        const { error } = await supabase.from('customization_pricing').insert(payload);
+        if (error) throw error;
+        toast.success('Pricing slab added!');
+      }
+      setPricingForm({ min_quantity: '', max_quantity: '', price_per_unit: '', is_active: true, store_id: '' });
+      setEditingPricingId(null);
       fetchAll();
     } catch (err) { toast.error(err.message); }
     setSaving(false);
@@ -127,6 +185,10 @@ export default function AdminCustomization() {
 
   const handleSavePost = async (e) => {
     e.preventDefault();
+    if (!editingPostId && !postForm.store_id) {
+      toast.error('Please select a store for this showcase post');
+      return;
+    }
     setSaving(true);
     try {
       let image_url = postForm.image_url;
@@ -140,7 +202,8 @@ export default function AdminCustomization() {
         price: postForm.price ? parseFloat(postForm.price) : null,
         category: postForm.category,
         is_published: postForm.is_published,
-        image_url
+        image_url,
+        ...(postForm.store_id ? { store_id: postForm.store_id } : {}),
       };
       if (editingPostId) {
         const { error } = await supabase.from('customization_posts').update(payload).eq('id', editingPostId);
@@ -151,7 +214,7 @@ export default function AdminCustomization() {
         if (error) throw error;
         toast.success('Post created!');
       }
-      setPostForm({ title: '', description: '', price: '', category: '', is_published: true });
+      setPostForm({ title: '', description: '', price: '', category: '', is_published: true, store_id: '' });
       setEditingPostId(null);
       setPostImageFile(null);
       fetchAll();
@@ -269,6 +332,16 @@ export default function AdminCustomization() {
                 </div>
 
                 <div className="md:col-span-2">
+                  <StoreSelectField
+                    label="Store Assignment *"
+                    stores={stores}
+                    value={postForm.store_id}
+                    onChange={(storeId) => setPostForm((f) => ({ ...f, store_id: storeId }))}
+                    isEditing={Boolean(editingPostId)}
+                  />
+                </div>
+
+                <div className="md:col-span-2">
                   <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">Project Description</label>
                   <textarea
                     value={postForm.description}
@@ -345,6 +418,13 @@ export default function AdminCustomization() {
                               {post.category}
                             </span>
                           )}
+                          <p className="text-[11px] mb-1">
+                            {post.store_id && storeMap[post.store_id] ? (
+                              <span className="text-white/50">Store: {storeMap[post.store_id].name}</span>
+                            ) : (
+                              <span className="text-amber-400">Unassigned (hidden on site)</span>
+                            )}
+                          </p>
                           <h4 className="font-bold text-white text-base leading-snug line-clamp-1 mb-1">{post.title}</h4>
                           {post.price && <p className="text-neon font-bold text-sm mb-2">₹{post.price}</p>}
                           <p className="text-xs text-white/50 line-clamp-2 leading-relaxed mb-4">{post.description || 'No description provided.'}</p>
@@ -353,7 +433,7 @@ export default function AdminCustomization() {
                         <div className="flex items-center gap-2 pt-3 border-t border-white/5">
                           <button
                             onClick={() => {
-                              setPostForm(post);
+                              setPostForm({ ...post, store_id: post.store_id || '' });
                               setEditingPostId(post.id);
                               window.scrollTo({ top: 0, behavior: 'smooth' });
                             }}
@@ -398,8 +478,10 @@ export default function AdminCustomization() {
                     type="button"
                     onClick={() => {
                       setEditingId(null);
-                      setForm({ name: '', description: '', is_active: true, images: [], available_sizes: [] });
-                      setImageFile(null);
+                      setForm({ name: '', description: '', is_active: true, images: [], available_sizes: [], store_id: '' });
+                      setImageFiles([]);
+                      setUploadErrors([]);
+                      setUploadProgress(null);
                     }}
                     className="text-xs text-white/40 hover:text-white transition-colors"
                   >
@@ -420,20 +502,28 @@ export default function AdminCustomization() {
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-white/50 uppercase tracking-widest mb-1.5">Product Image</label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={e => setImageFile(e.target.files[0])}
-                    className="block w-full text-sm text-white/60 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-white/10 file:text-white hover:file:bg-white/20 file:cursor-pointer cursor-pointer"
+                <div className="md:col-span-2">
+                  <ProductImagesField
+                    label="Base Product Images"
+                    images={dedupeAndSanitizeImageUrls(form.images || [])}
+                    onImagesChange={(next) => setForm((f) => ({ ...f, images: next }))}
+                    pendingFiles={imageFiles}
+                    onPendingFilesChange={setImageFiles}
+                    onUploadPendingNow={uploadPendingProductImages}
+                    uploading={uploading}
+                    uploadProgress={uploadProgress}
+                    uploadErrors={uploadErrors}
                   />
-                  {form.images?.[0] && (
-                    <div className="mt-2 flex items-center gap-2">
-                      <img src={form.images[0]} alt="" className="h-10 w-10 rounded-lg object-cover border border-white/10" />
-                      <span className="text-[11px] text-white/40 truncate max-w-xs">Existing image attached</span>
-                    </div>
-                  )}
+                </div>
+
+                <div className="md:col-span-2">
+                  <StoreSelectField
+                    label="Store Assignment *"
+                    stores={stores}
+                    value={form.store_id}
+                    onChange={(storeId) => setForm((f) => ({ ...f, store_id: storeId }))}
+                    isEditing={Boolean(editingId)}
+                  />
                 </div>
 
                 <div className="md:col-span-2">
@@ -465,8 +555,10 @@ export default function AdminCustomization() {
                       type="button"
                       onClick={() => {
                         setEditingId(null);
-                        setForm({ name: '', description: '', is_active: true, images: [], available_sizes: [] });
-                        setImageFile(null);
+                        setForm({ name: '', description: '', is_active: true, images: [], available_sizes: [], store_id: '' });
+                        setImageFiles([]);
+                        setUploadErrors([]);
+                        setUploadProgress(null);
                       }}
                       className="px-5 py-2.5 rounded-xl border border-white/10 text-white/60 hover:text-white text-sm transition-colors"
                     >
@@ -509,13 +601,19 @@ export default function AdminCustomization() {
                             {p.is_active ? 'Active' : 'Inactive'}
                           </span>
                         </div>
-                        <p className="text-xs text-white/40 truncate">{p.description || 'No description'}</p>
+                        <p className="text-xs text-white/40 truncate">
+                          {p.store_id && storeMap[p.store_id] ? `${storeMap[p.store_id].name} · ` : 'Unassigned · '}
+                          {p.description || 'No description'}
+                        </p>
                       </div>
                       <div className="flex gap-2 flex-shrink-0">
                         <button
                           onClick={() => {
-                            setForm(p);
+                            setForm({ ...p, store_id: p.store_id || '', images: dedupeAndSanitizeImageUrls(p.images || []) });
                             setEditingId(p.id);
+                            setImageFiles([]);
+                            setUploadErrors([]);
+                            setUploadProgress(null);
                             window.scrollTo({ top: 0, behavior: 'smooth' });
                           }}
                           className="px-3 py-1.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 rounded-lg text-xs font-semibold transition-colors"
@@ -550,8 +648,16 @@ export default function AdminCustomization() {
             <form onSubmit={handleSavePricing} className="glass border border-white/10 rounded-2xl p-6 md:p-8 space-y-6">
               <h2 className="text-lg md:text-xl font-bold text-white flex items-center gap-2 border-b border-white/10 pb-4">
                 <span className="w-2.5 h-2.5 rounded-full bg-neon"></span>
-                Add New Pricing Slab
+                {editingPricingId ? 'Edit Pricing Slab' : 'Add New Pricing Slab'}
               </h2>
+
+              <StoreSelectField
+                label="Store Assignment *"
+                stores={stores}
+                value={pricingForm.store_id}
+                onChange={(storeId) => setPricingForm((f) => ({ ...f, store_id: storeId }))}
+                isEditing={Boolean(editingPricingId)}
+              />
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
                 <div>
@@ -594,13 +700,25 @@ export default function AdminCustomization() {
                 </div>
               </div>
 
-              <div className="flex justify-end pt-2 border-t border-white/5">
+              <div className="flex justify-end gap-3 pt-2 border-t border-white/5">
+                {editingPricingId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingPricingId(null);
+                      setPricingForm({ min_quantity: '', max_quantity: '', price_per_unit: '', is_active: true, store_id: '' });
+                    }}
+                    className="px-5 py-2.5 rounded-xl border border-white/10 text-white/60 hover:text-white text-sm"
+                  >
+                    Cancel
+                  </button>
+                )}
                 <button
                   type="submit"
                   disabled={saving}
                   className="px-6 py-2.5 gradient-neon text-black font-bold rounded-xl disabled:opacity-50 text-sm transition-all hover:shadow-[0_0_20px_rgba(200,255,0,0.3)]"
                 >
-                  {saving ? 'Adding...' : 'Add Pricing Slab'}
+                  {saving ? 'Saving...' : editingPricingId ? 'Update Pricing Slab' : 'Add Pricing Slab'}
                 </button>
               </div>
             </form>
@@ -617,6 +735,7 @@ export default function AdminCustomization() {
                       <thead className="border-b border-white/10 text-white/40 text-xs uppercase tracking-wider bg-white/5">
                         <tr>
                           <th className="text-left px-6 py-4">Quantity Range</th>
+                          <th className="text-left px-6 py-4">Store</th>
                           <th className="text-left px-6 py-4">Price / Piece</th>
                           <th className="text-left px-6 py-4">Status</th>
                           <th className="text-right px-6 py-4">Action</th>
@@ -628,6 +747,13 @@ export default function AdminCustomization() {
                             <td className="px-6 py-4 font-semibold text-white">
                               {row.min_quantity} – {row.max_quantity ? `${row.max_quantity} pcs` : 'Above (Unlimited)'}
                             </td>
+                            <td className="px-6 py-4 text-xs">
+                              {row.store_id && storeMap[row.store_id] ? (
+                                <span className="text-white/70">{storeMap[row.store_id].name}</span>
+                              ) : (
+                                <span className="text-amber-400">Unassigned</span>
+                              )}
+                            </td>
                             <td className="px-6 py-4 text-neon font-bold text-base">
                               ₹{row.price_per_unit}
                             </td>
@@ -636,7 +762,23 @@ export default function AdminCustomization() {
                                 Active
                               </span>
                             </td>
-                            <td className="px-6 py-4 text-right">
+                            <td className="px-6 py-4 text-right space-x-2">
+                              <button
+                                onClick={() => {
+                                  setPricingForm({
+                                    min_quantity: String(row.min_quantity),
+                                    max_quantity: row.max_quantity ? String(row.max_quantity) : '',
+                                    price_per_unit: String(row.price_per_unit),
+                                    is_active: row.is_active !== false,
+                                    store_id: row.store_id || '',
+                                  });
+                                  setEditingPricingId(row.id);
+                                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                                }}
+                                className="px-3.5 py-1.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 rounded-lg text-xs font-semibold transition-colors"
+                              >
+                                Edit
+                              </button>
                               <button
                                 onClick={() => handleDeletePricing(row.id)}
                                 className="px-3.5 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-lg text-xs font-semibold transition-colors"

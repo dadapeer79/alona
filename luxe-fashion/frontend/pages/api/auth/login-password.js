@@ -67,9 +67,14 @@ export default async function handler(req, res) {
     return res.status(404).json({ success: false, message: 'Profile not found' });
   }
 
+  if (profile.is_active === false) {
+    return res.status(403).json({ success: false, message: 'Account is suspended' });
+  }
+
   return res.json({
     success: true,
     token: sessionData.session.access_token,
+    refresh_token: sessionData.session.refresh_token,
     user: { ...profile, email: sessionData.user.email },
   });
 }

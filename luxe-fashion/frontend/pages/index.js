@@ -290,6 +290,66 @@ function DropBanner() {
   );
 }
 
+// ─── Verified Marketplace Stores Section ─────
+function FeaturedStoresSection({ stores }) {
+  if (!stores || stores.length === 0) return null;
+
+  return (
+    <section className="max-w-7xl mx-auto px-4 sm:px-6 py-16">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+        <div>
+          <span className="font-mono text-neon text-xs tracking-[0.3em] uppercase">Verified Labels</span>
+          <h2 className="font-heading text-4xl sm:text-5xl text-white mt-1 tracking-wide">FEATURED STORES</h2>
+        </div>
+        <div className="flex items-center gap-4">
+          <Link href="/become-a-seller" className="text-xs font-mono text-white/50 hover:text-white tracking-wider uppercase">
+            Sell on ALONA
+          </Link>
+          <Link href="/stores" className="text-sm font-mono text-neon hover:underline tracking-wider uppercase">
+            View All Stores →
+          </Link>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        {stores.map((store) => (
+          <Link
+            key={store.id}
+            href={`/stores/${store.slug}`}
+            className={`group glass rounded-2xl p-5 border transition-all flex items-center gap-4 ${
+              store.is_alona_official
+                ? 'border-neon/35 hover:border-neon'
+                : 'border-white/10 hover:border-white/30'
+            }`}
+          >
+            <div className="w-14 h-14 rounded-xl bg-black border border-white/15 overflow-hidden flex items-center justify-center flex-shrink-0">
+              {store.logo_url ? (
+                <img src={store.logo_url} alt={store.name} className="w-full h-full object-cover" />
+              ) : (
+                <span className="font-heading text-xl text-neon">{store.name?.slice(0, 2)}</span>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 mb-0.5">
+                <h3 className="font-heading text-2xl text-white group-hover:text-neon transition-colors truncate">
+                  {store.name}
+                </h3>
+                {store.is_alona_official && (
+                  <span className="text-[9px] px-2 py-0.5 rounded-full bg-neon text-black font-bold uppercase">OFFICIAL</span>
+                )}
+              </div>
+              <p className="text-xs text-white/45 truncate">
+                {[store.city, store.state].filter(Boolean).join(', ') || 'Pan-India Shipping'}
+              </p>
+            </div>
+            <span className="text-neon text-sm group-hover:translate-x-1 transition-transform">→</span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 // ─── Features Strip ───────────────────────────
 function FeaturesStrip() {
   const features = [
@@ -325,18 +385,19 @@ function FeaturesStrip() {
 }
 
 // ─── Main Page ────────────────────────────────
-export default function HomePage({ newArrivals, trending, bestsellers, heroBanner }) {
+export default function HomePage({ newArrivals, trending, bestsellers, heroBanner, featuredStores = [] }) {
   return (
     <>
       <NextSeo
-        title="ALONA — Men's Streetwear"
-        description="Premium men's streetwear. Limited drops. Shop hoodies, tees, cargos, outerwear and accessories."
+        title="ALONA — Nationwide Streetwear Marketplace"
+        description="Official ALONA drops & verified independent Indian streetwear brands, wholesale apparel, and custom printing labs."
         openGraph={{ title: 'ALONA', description: "Don't Follow Rules." }}
       />
 
       <HeroSection banner={heroBanner} />
       <MarqueeTicker />
       <CategoryGrid />
+      <FeaturedStoresSection stores={featuredStores} />
 
       <ProductsSection
         title="NEW DROPS"
@@ -366,47 +427,95 @@ export default function HomePage({ newArrivals, trending, bestsellers, heroBanne
   );
 }
 
-// Server-side data fetching using Supabase
-import { createClient } from '@supabase/supabase-js';
-
+// Server-side data fetching scoped strictly to active verified stores
 export async function getServerSideProps() {
   try {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    const { supabaseAdmin, getActiveStores, PUBLIC_PRODUCT_COLUMNS } = await import('../lib/supabaseAdmin');
+    const { storeMap, activeStoreIds, error: storeErr } = await getActiveStores();
 
-    if (!supabaseUrl || supabaseUrl.includes('placeholder')) {
-      return { props: { newArrivals: [], trending: [], bestsellers: [], heroBanner: null } };
-    }
-
-    const supabase = createClient(supabaseUrl, supabaseKey);
-
-    const [newRes, trendRes, bestRes, bannersRes] = await Promise.all([
-      supabase.from('products').select('*').eq('is_active', true).eq('is_new_arrival', true).limit(8),
-      supabase.from('products').select('*').eq('is_active', true).eq('is_trending', true).limit(8),
-      supabase.from('products').select('*').eq('is_active', true).limit(8).order('created_at', { ascending: false }),
-      supabase.from('hero_banners').select('*').eq('is_active', true).order('display_order').limit(1),
+    const [{ data: banners }] = await Promise.all([
+      supabaseAdmin.from('hero_banners').select('*').eq('is_active', true).order('display_order').limit(1),
     ]);
 
-    // Normalize field names for components
-    const normalize = (items) => (items || []).map(p => ({
-      ...p,
-      _id: p.id,
-      salePrice: p.sale_price,
-      isNewArrival: p.is_new_arrival,
-      isOnSale: p.is_on_sale,
-      isTrending: p.is_trending,
-    }));
+    if (storeErr || activeStoreIds.length === 0) {
+      return {
+        props: {
+          newArrivals: [],
+          trending: [],
+          bestsellers: [],
+          featuredStores: [],
+          heroBanner: banners?.[0] || null,
+        },
+      };
+    }
+
+    const { sortProductsByStoreRank, compareStoresByRank } = await import('../lib/marketplaceRanking');
+
+    const [newRes, trendRes, bestRes, storesRes] = await Promise.all([
+      supabaseAdmin
+        .from('products')
+        .select(PUBLIC_PRODUCT_COLUMNS)
+        .in('store_id', activeStoreIds)
+        .eq('is_active', true)
+        .eq('publication_status', 'published')
+        .eq('is_new_arrival', true)
+        .order('created_at', { ascending: false })
+        .limit(40),
+      supabaseAdmin
+        .from('products')
+        .select(PUBLIC_PRODUCT_COLUMNS)
+        .in('store_id', activeStoreIds)
+        .eq('is_active', true)
+        .eq('publication_status', 'published')
+        .eq('is_trending', true)
+        .order('created_at', { ascending: false })
+        .limit(40),
+      supabaseAdmin
+        .from('products')
+        .select(PUBLIC_PRODUCT_COLUMNS)
+        .in('store_id', activeStoreIds)
+        .eq('is_active', true)
+        .eq('publication_status', 'published')
+        .order('created_at', { ascending: false })
+        .limit(40),
+      supabaseAdmin
+        .from('stores')
+        .select('id, store_code, slug, name, logo_url, city, state, is_alona_official, is_verified, is_featured, manual_rank, rank_score')
+        .in('id', activeStoreIds)
+        .eq('status', 'active'),
+    ]);
+
+    const normalize = (items) => {
+      const mapped = (items || [])
+        .filter((p) => p.store_id && storeMap.has(p.store_id))
+        .map((p) => ({
+          ...p,
+          _id: p.id,
+          salePrice: p.sale_price,
+          isNewArrival: p.is_new_arrival,
+          isOnSale: p.is_on_sale,
+          isTrending: p.is_trending,
+          store: storeMap.get(p.store_id),
+        }));
+      return sortProductsByStoreRank(mapped, storeMap).slice(0, 8);
+    };
+
+    const featuredStores = (storesRes.data || [])
+      .filter((s) => storeMap.has(s.id))
+      .sort(compareStoresByRank)
+      .slice(0, 6);
 
     return {
       props: {
         newArrivals: normalize(newRes.data),
         trending: normalize(trendRes.data),
         bestsellers: normalize(bestRes.data),
-        heroBanner: bannersRes.data?.[0] || null,
-      }
+        featuredStores,
+        heroBanner: banners?.[0] || null,
+      },
     };
   } catch (error) {
     console.error('Homepage SSR error:', error);
-    return { props: { newArrivals: [], trending: [], bestsellers: [], heroBanner: null } };
+    return { props: { newArrivals: [], trending: [], bestsellers: [], featuredStores: [], heroBanner: null } };
   }
 }
